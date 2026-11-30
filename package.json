@@ -21,6 +21,7 @@
     "bootstrap:accounts": "tsx backend/src/scripts/bootstrap-accounts.ts",
     "seed:demo-expense": "tsx backend/src/scripts/seed-demo-expense.ts",
     "db:wipe:keep-admin": "tsx backend/src/scripts/wipe-db-keep-admin.ts",
+    "export:letter-numbering": "tsx backend/src/scripts/export-letter-numbering.ts",
     "lint": "eslint .",
     "preview": "vite preview --config frontend/vite.config.ts",
     "test": "vitest run --config frontend/vitest.config.ts",
