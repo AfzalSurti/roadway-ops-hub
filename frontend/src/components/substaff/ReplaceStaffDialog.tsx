@@ -90,7 +90,11 @@ export function ReplaceStaffDialog({
   const replaceMutation = useMutation({
     mutationFn: async () => {
       if (!assignment) return;
-      await api.updateSubStaffAssignment(assignment.id, { endDate: lastDay, status: "LEFT" });
+      await api.updateSubStaffAssignment(assignment.id, {
+        endDate: lastDay,
+        status: "LEFT",
+        skipOpenSlotAutoCreate: true
+      });
       await api.createSubStaffAssignment(subStaffFormToPayload(newForm));
     },
     onSuccess: async () => {

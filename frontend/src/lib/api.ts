@@ -1535,7 +1535,7 @@ export const api = {
     return request<SubStaffAssignment>("/sub-staff", { method: "POST", body: JSON.stringify(payload) });
   },
 
-  updateSubStaffAssignment(id: string, payload: Partial<SubStaffAssignment>) {
+  updateSubStaffAssignment(id: string, payload: Partial<SubStaffAssignment> & { skipOpenSlotAutoCreate?: boolean }) {
     return request<SubStaffAssignment>(`/sub-staff/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
   },
 

@@ -34,6 +34,9 @@ type AssignmentFields = {
   usedMm?: number;
   remark?: string;
   status?: SubStaffAssignmentStatus;
+  /** Set by the Replace Staff flow's own status-to-LEFT update, which creates the real successor
+   * itself right after — so the plain auto-placeholder below isn't also created alongside it. */
+  skipOpenSlotAutoCreate?: boolean;
 };
 
 /** Matching key between roster names and staff-register names: case, extra spaces and dots ignored. */
@@ -678,7 +681,62 @@ export const subStaffService = {
       status: payload.status,
       ...normalizeNumbers(payload)
     });
+
+    const justLeft = payload.status === "LEFT" && existing.status !== "LEFT" && !payload.skipOpenSlotAutoCreate;
+    if (justLeft) await this._ensureOpenSlotForDeparture(updated);
+
     return serializeAssignment(updated);
+  },
+
+  /**
+   * A project's designations are needed for as long as the project itself is ongoing, independent of
+   * who currently holds them. So when an active person leaves one and nothing else on the same
+   * project already covers that designation, this opens a "TO BE NAME" placeholder row for it — same
+   * project, designation, rate and period numbers, starting the remaining balance from where the
+   * departed person left off — so the slot keeps showing up in the monthly plan instead of silently
+   * disappearing, until someone fills it (via Find open positions / Fill open slot). Skipped when the
+   * project itself has no time left (fully Completed) — no need for a replacement then.
+   */
+  async _ensureOpenSlotForDeparture(departed: Awaited<ReturnType<typeof subStaffRepository.update>>) {
+    if (!departed.designation.trim() || this._isOpenSlotName(departed.staffName)) return;
+
+    const metrics = computeMetrics(departed, new Date());
+    if (metrics.remainingConsMonths <= 0 && metrics.remainingDlpMonths <= 0) return;
+
+    const active = await subStaffRepository.list({ status: "ACTIVE" });
+    const stillCovered = active.some((row) => {
+      if (row.id === departed.id) return false;
+      const sameProject = departed.projectId
+        ? row.projectId === departed.projectId
+        : row.siteName.trim().toLowerCase() === departed.siteName.trim().toLowerCase();
+      return sameProject && row.designation.trim().toLowerCase() === departed.designation.trim().toLowerCase();
+    });
+    if (stillCovered) return;
+
+    const remainingMm = Math.max(0, round2(departed.totalMm - departed.usedMm));
+    const departedEndDate = departed.endDate ? departed.endDate.toISOString() : null;
+    await this.create({
+      siteName: departed.siteName,
+      projectId: departed.projectId,
+      clientCategory: departed.clientCategory,
+      staffName: "TO BE NAME",
+      designation: departed.designation,
+      coOrdinator: departed.coOrdinator,
+      rate: departed.rate,
+      constructionPeriodMonths: departed.constructionPeriodMonths,
+      dlpMonths: departed.dlpMonths,
+      eotMonths: departed.eotMonths,
+      eotAppliesTo: departed.eotAppliesTo,
+      totalPeriodMonths: departed.totalPeriodMonths,
+      startDate: departedEndDate ?? (departed.startDate ? departed.startDate.toISOString() : null),
+      endDate: departedEndDate,
+      totalMm: remainingMm,
+      usedMm: 0,
+      remark: `Open position — ${departed.staffName} left${
+        departedEndDate ? ` on ${departedEndDate.slice(0, 10)}` : ""
+      }. Needs a replacement.`,
+      status: "ACTIVE"
+    });
   },
 
   async remove(id: string) {
