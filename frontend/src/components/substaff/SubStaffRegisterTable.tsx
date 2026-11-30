@@ -1,11 +1,10 @@
-import { useMemo, useState, type SyntheticEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Loader2 } from "lucide-react";
+import { useMemo, type SyntheticEvent } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import type { SubStaffAssignment, SubStaffProjectPeriod } from "@/lib/domain";
-import { Button } from "@/components/ui/button";
-import { ProjectPeriodDialog } from "@/components/substaff/ProjectPeriodDialog";
+import type { SubStaffAssignment } from "@/lib/domain";
+import { ProjectBillingBar } from "@/components/substaff/ProjectBillingBar";
+import { invalidateSubStaffViews, toDateInput, toMonthInput } from "@/lib/sub-staff-ui";
 
 function money(value: number) {
   return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(value || 0);
@@ -19,26 +18,11 @@ function fmtDate(value: string | null) {
   return `${String(d.getUTCDate()).padStart(2, "0")}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${d.getUTCFullYear()}`;
 }
 
-/** "YYYY-MM" for <input type="month">. */
-function toMonthInput(value: string | null) {
-  return value ? value.slice(0, 7) : "";
-}
-
-function toDateInput(value: string | null) {
-  return value ? value.slice(0, 10) : "";
-}
-
 /** Same continuous-month convention the server uses: (end - start) in days / 365 x 12. */
 function billedMonths(entry: SubStaffAssignment) {
   if (!entry.startDate || !entry.lastBilledDate) return null;
   const days = (new Date(entry.lastBilledDate).getTime() - new Date(entry.startDate).getTime()) / 86_400_000;
   return Math.max(0, (days / 365) * 12);
-}
-
-function mostCommon(values: string[]) {
-  const counts = new Map<string, number>();
-  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
-  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
 }
 
 const cellInput =
@@ -66,14 +50,7 @@ export function SubStaffRegisterTable({
 }) {
   const queryClient = useQueryClient();
 
-  const invalidate = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["sub-staff-assignments"] }),
-      queryClient.invalidateQueries({ queryKey: ["sub-staff-plan"] }),
-      queryClient.invalidateQueries({ queryKey: ["sub-staff-project-periods"] }),
-      queryClient.invalidateQueries({ queryKey: ["sub-staff-project-profile"] }),
-      queryClient.invalidateQueries({ queryKey: ["sub-staff-profile"] })
-    ]);
+  const invalidate = () => invalidateSubStaffViews(queryClient);
 
   const rowMutation = useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: Partial<SubStaffAssignment> }) => api.updateSubStaffAssignment(id, patch),
@@ -93,37 +70,6 @@ export function SubStaffRegisterTable({
   }, [entries, projectFilter]);
   const projectName = projectRows[0]?.siteName ?? "";
 
-  const [billMonth, setBillMonth] = useState("");
-  const [billDate, setBillDate] = useState("");
-  const [barProject, setBarProject] = useState("");
-  if (projectName !== barProject) {
-    // New project picked — prefill with what most of its staff currently have.
-    setBarProject(projectName);
-    setBillMonth(mostCommon(projectRows.map((r) => toMonthInput(r.lastBilledMonth))));
-    setBillDate(mostCommon(projectRows.map((r) => toDateInput(r.lastBilledDate))));
-  }
-
-  const bulkMutation = useMutation({
-    mutationFn: () =>
-      api.updateSubStaffProjectPeriod({
-        siteName: projectName,
-        lastBilledMonth: billMonth ? `${billMonth}-01` : null,
-        lastBilledDate: billDate || null
-      }),
-    onSuccess: async (r) => {
-      toast.success(`Last billed month/date updated for ${r.updatedCount} staff record(s) on ${projectName}`);
-      await invalidate();
-    },
-    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not update")
-  });
-
-  const [editingPeriod, setEditingPeriod] = useState<SubStaffProjectPeriod | null>(null);
-  const { data: periods = [] } = useQuery({
-    queryKey: ["sub-staff-project-periods"],
-    queryFn: () => api.getSubStaffProjectPeriods(),
-    enabled: Boolean(projectName)
-  });
-  const projectPeriod = periods.find((p) => p.siteName.trim().toLowerCase() === projectName.trim().toLowerCase());
 
   const totals = entries.reduce(
     (t, e) => ({
@@ -140,55 +86,7 @@ export function SubStaffRegisterTable({
 
   return (
     <div className="space-y-3">
-      {projectName ? (
-        <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 flex flex-wrap items-end gap-3">
-          <div className="text-sm">
-            <p className="font-semibold">{projectName}</p>
-            <p className="text-[11px] text-muted-foreground">
-              Update billing for all {projectRows.length} staff record(s) shown on this project at once
-            </p>
-          </div>
-          <label className="text-[11px] text-muted-foreground">
-            Last Billed Month
-            <input
-              type="month"
-              value={billMonth}
-              onChange={(e) => setBillMonth(e.target.value)}
-              className="block mt-0.5 px-2 py-1.5 rounded-lg bg-secondary/50 border border-border/50 text-xs text-foreground"
-            />
-          </label>
-          <label className="text-[11px] text-muted-foreground">
-            Last Billed Date
-            <input
-              type="date"
-              value={billDate}
-              onChange={(e) => {
-                setBillDate(e.target.value);
-                if (e.target.value) setBillMonth(e.target.value.slice(0, 7)); // month follows the date
-              }}
-              className="block mt-0.5 px-2 py-1.5 rounded-lg bg-secondary/50 border border-border/50 text-xs text-foreground"
-            />
-          </label>
-          <Button size="sm" disabled={bulkMutation.isPending} onClick={() => bulkMutation.mutate()} className="gap-1.5">
-            {bulkMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            Apply to all {projectRows.length}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="gap-1.5"
-            disabled={!projectPeriod}
-            onClick={() => projectPeriod && setEditingPeriod(projectPeriod)}
-          >
-            <CalendarClock className="h-4 w-4" /> Project Period / EOT
-          </Button>
-          <p className="basis-full text-[11px] text-muted-foreground">
-            The last billed date moves the project's billed months, phase and remaining months, so Planning recalculates
-            suggested days from it. Balance MM = Total MM − Used MM, so update Used MM per person in the table below if it
-            changed too.
-          </p>
-        </div>
-      ) : null}
+      {projectName ? <ProjectBillingBar projectName={projectName} rows={projectRows} /> : null}
 
       <div className="overflow-auto max-h-[70vh] rounded-xl border border-border/40">
         <table className="w-full text-[11px] min-w-[1900px]">
@@ -344,7 +242,6 @@ export function SubStaffRegisterTable({
         ✎ columns are editable right here (saved when you leave the cell). Click anywhere else on a row for the full record.
       </p>
 
-      <ProjectPeriodDialog period={editingPeriod} onClose={() => setEditingPeriod(null)} />
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "@/lib/api";
-import type { SubStaffAssignment, SubStaffProjectPeriod } from "@/lib/domain";
+import type { SubStaffAssignment } from "@/lib/domain";
 import {
   Dialog,
   DialogContent,
@@ -15,12 +15,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChartContainer } from "@/components/ui/chart";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { CalendarClock, Download, Loader2, UserCog } from "lucide-react";
+import { Download, Loader2, Pencil, UserCog, UserPlus } from "lucide-react";
 import { downloadProjectStaffReport } from "@/lib/sub-staff-pdf";
 import { buildMonthlyBreakdown, type MonthlyBreakdownMonth } from "@/lib/sub-staff-timeline";
 import { ReplaceStaffDialog } from "@/components/substaff/ReplaceStaffDialog";
 import { SubStaffPlanTable } from "@/components/substaff/SubStaffPlanTable";
-import { ProjectPeriodDialog } from "@/components/substaff/ProjectPeriodDialog";
+import { ProjectBillingBar } from "@/components/substaff/ProjectBillingBar";
+import { SubStaffRecordDialog } from "@/components/substaff/SubStaffRecordDialog";
+import { subStaffFormFromEntry, type SubStaffFormState } from "@/components/substaff/SubStaffFormFields";
+import { invalidateSubStaffViews, toDateInput, toMonthInput } from "@/lib/sub-staff-ui";
 import type { ProjectOption } from "@/components/substaff/SubStaffFormFields";
 
 const MONTH_NAMES = [
@@ -82,7 +85,8 @@ export function ProjectProfileDialog({
 }) {
   const queryClient = useQueryClient();
   const [replacingAssignment, setReplacingAssignment] = useState<SubStaffAssignment | null>(null);
-  const [editingPeriod, setEditingPeriod] = useState<SubStaffProjectPeriod | null>(null);
+  const [editingEntry, setEditingEntry] = useState<SubStaffAssignment | null>(null);
+  const [addTemplate, setAddTemplate] = useState<Partial<SubStaffFormState> | null>(null);
   const now = new Date();
   const [planYear, setPlanYear] = useState(now.getFullYear());
   const [planMonth, setPlanMonth] = useState(now.getMonth() + 1);
@@ -100,15 +104,6 @@ export function ProjectProfileDialog({
     enabled: Boolean(projectName)
   });
 
-  const { data: projectPeriods = [] } = useQuery({
-    queryKey: ["sub-staff-project-periods"],
-    queryFn: () => api.getSubStaffProjectPeriods(),
-    enabled: Boolean(projectName)
-  });
-  const thisProjectPeriod = projectPeriods.find(
-    (p) => p.siteName.trim().toLowerCase() === projectName?.trim().toLowerCase()
-  );
-
   const setPlanDayMutation = useMutation({
     mutationFn: ({ assignmentId, field, value }: { assignmentId: string; field: "construction" | "dlp"; value: number }) =>
       api.setSubStaffPlanDay(assignmentId, planYear, planMonth, field, value),
@@ -124,18 +119,38 @@ export function ProjectProfileDialog({
   const updateMmMutation = useMutation({
     mutationFn: ({ assignmentId, field, value }: { assignmentId: string; field: "totalMm" | "usedMm"; value: number }) =>
       api.updateSubStaffAssignment(assignmentId, { [field]: value }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["sub-staff-project-profile", projectName] }),
-        queryClient.invalidateQueries({ queryKey: ["sub-staff-plan", planYear, planMonth] }),
-        queryClient.invalidateQueries({ queryKey: ["sub-staff-assignments"] })
-      ]);
-    }
+    onSuccess: () => invalidateSubStaffViews(queryClient)
+  });
+
+  const updateBillingMutation = useMutation({
+    mutationFn: ({ assignmentId, patch }: { assignmentId: string; patch: Partial<SubStaffAssignment> }) =>
+      api.updateSubStaffAssignment(assignmentId, patch),
+    onSuccess: () => invalidateSubStaffViews(queryClient)
   });
 
   const normalized = projectName?.trim().toLowerCase();
   const matches = rows.filter((r) => r.siteName.trim().toLowerCase() === normalized);
   const totalMm = matches.reduce((s, r) => s + r.totalMm, 0);
+
+  /** New staff on this project start with its project, client, co-ordinator and period already filled in. */
+  const openAddStaff = () => {
+    const base = matches.find((r) => r.status === "ACTIVE") ?? matches[0];
+    if (!base) return;
+    const prefilled = subStaffFormFromEntry(base);
+    setAddTemplate({
+      ...prefilled,
+      staffName: "",
+      designation: "",
+      rate: "",
+      mmConstruction: "",
+      mmDlp: "",
+      mmEot: "",
+      totalMm: "",
+      usedMm: "",
+      remark: "",
+      status: "ACTIVE"
+    });
+  };
   const usedMm = matches.reduce((s, r) => s + r.usedMm, 0);
 
   const filteredMatches = useMemo(() => {
@@ -172,7 +187,7 @@ export function ProjectProfileDialog({
             {matches.length} staff record(s) on this project — Total MM {totalMm.toFixed(2)} · Used{" "}
             {usedMm.toFixed(2)} · Balance {(totalMm - usedMm).toFixed(2)}
             {filtersActive ? " · breakdown below matches your current page filters" : null}
-            {" · click a Total MM or Used MM value below to correct it directly"}
+            {" · Total MM, Used MM and Last Billed Month / Date can be corrected directly in the table"}
           </DialogDescription>
         </DialogHeader>
         {isLoading ? (
@@ -183,8 +198,14 @@ export function ProjectProfileDialog({
           <p className="text-sm text-muted-foreground py-6 text-center">No staff records found for this project.</p>
         ) : (
           <div className="space-y-6">
+            {projectName ? <ProjectBillingBar projectName={projectName} rows={matches} /> : null}
+            <div className="flex justify-end">
+              <Button size="sm" className="gap-1.5" onClick={openAddStaff}>
+                <UserPlus className="h-4 w-4" /> Add Staff to this project
+              </Button>
+            </div>
             <div className="overflow-x-auto rounded-xl border border-border/40">
-              <table className="w-full text-xs min-w-[920px]">
+              <table className="w-full text-xs min-w-[1250px]">
                 <thead>
                   <tr className="bg-secondary/30 text-muted-foreground">
                     <th className="p-2 text-left font-medium">Staff Name</th>
@@ -194,6 +215,9 @@ export function ProjectProfileDialog({
                     <th className="p-2 text-right font-medium">Total MM</th>
                     <th className="p-2 text-right font-medium">Used MM</th>
                     <th className="p-2 text-right font-medium">Staff Balance MM</th>
+                    <th className="p-2 text-left font-medium">Last Billed Month</th>
+                    <th className="p-2 text-left font-medium">Last Billed Date</th>
+                    <th className="p-2 text-right font-medium">Billed Months</th>
                     <th className="p-2 text-left font-medium">Start</th>
                     <th className="p-2 text-left font-medium">End</th>
                     <th className="p-2 text-left font-medium">Status</th>
@@ -240,26 +264,79 @@ export function ProjectProfileDialog({
                       <td className="p-2 text-right tabular-nums font-medium">
                         {(entry.totalMm - entry.usedMm).toFixed(2)}
                       </td>
+                      <td className="p-2">
+                        <input
+                          type="month"
+                          defaultValue={toMonthInput(entry.lastBilledMonth)}
+                          key={`${entry.id}-lbm-${entry.lastBilledMonth}`}
+                          className="w-[112px] tabular-nums bg-transparent border border-transparent hover:border-border/50 focus:border-border focus:bg-secondary/40 rounded px-1 py-0.5"
+                          onBlur={(e) => {
+                            const v = e.target.value;
+                            if (v !== toMonthInput(entry.lastBilledMonth)) {
+                              updateBillingMutation.mutate({
+                                assignmentId: entry.id,
+                                patch: { lastBilledMonth: v ? `${v}-01` : null }
+                              });
+                            }
+                          }}
+                        />
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="date"
+                          defaultValue={toDateInput(entry.lastBilledDate)}
+                          key={`${entry.id}-lbd-${entry.lastBilledDate}`}
+                          className="w-[120px] tabular-nums bg-transparent border border-transparent hover:border-border/50 focus:border-border focus:bg-secondary/40 rounded px-1 py-0.5"
+                          onBlur={(e) => {
+                            const v = e.target.value;
+                            if (v === toDateInput(entry.lastBilledDate)) return;
+                            const patch: Partial<SubStaffAssignment> = { lastBilledDate: v || null };
+                            if (v && v.slice(0, 7) !== toMonthInput(entry.lastBilledMonth)) patch.lastBilledMonth = `${v.slice(0, 7)}-01`;
+                            updateBillingMutation.mutate({ assignmentId: entry.id, patch });
+                          }}
+                        />
+                      </td>
+                      <td className="p-2 text-right tabular-nums text-muted-foreground">
+                        {entry.startDate && entry.lastBilledDate
+                          ? Math.max(
+                              0,
+                              ((new Date(entry.lastBilledDate).getTime() - new Date(entry.startDate).getTime()) /
+                                86_400_000 /
+                                365) *
+                                12
+                            ).toFixed(2)
+                          : "—"}
+                      </td>
                       <td className="p-2 whitespace-nowrap">{formatDate(entry.startDate)}</td>
                       <td className="p-2 whitespace-nowrap">{formatDate(entry.endDate)}</td>
                       <td className="p-2">
                         <Badge variant={entry.status === "ACTIVE" ? "secondary" : "outline"}>{entry.status}</Badge>
                       </td>
                       <td className="p-2">
-                        {entry.status === "ACTIVE" ? (
+                        <div className="flex gap-1.5">
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
                             className="gap-1 h-7 text-xs"
-                            onClick={() => setReplacingAssignment(entry)}
+                            onClick={() => setEditingEntry(entry)}
                           >
-                            <UserCog className="h-3.5 w-3.5" />
-                            Replace
+                            <Pencil className="h-3.5 w-3.5" />
+                            Edit
                           </Button>
-                        ) : (
-                          "—"
-                        )}
+                          {entry.status === "ACTIVE" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="gap-1 h-7 text-xs"
+                              onClick={() => setReplacingAssignment(entry)}
+                            >
+                              <UserCog className="h-3.5 w-3.5" />
+                              Replace
+                            </Button>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -380,15 +457,6 @@ export function ProjectProfileDialog({
           <Button
             variant="outline"
             className="gap-1.5"
-            disabled={!thisProjectPeriod}
-            onClick={() => thisProjectPeriod && setEditingPeriod(thisProjectPeriod)}
-          >
-            <CalendarClock className="h-4 w-4" />
-            Edit Project Period / EOT
-          </Button>
-          <Button
-            variant="outline"
-            className="gap-1.5"
             disabled={matches.length === 0}
             onClick={() => projectName && downloadProjectStaffReport(projectName, matches)}
           >
@@ -398,7 +466,15 @@ export function ProjectProfileDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-    <ProjectPeriodDialog period={editingPeriod} onClose={() => setEditingPeriod(null)} />
+    <SubStaffRecordDialog
+      entry={editingEntry}
+      addTemplate={addTemplate}
+      onClose={() => {
+        setEditingEntry(null);
+        setAddTemplate(null);
+      }}
+      projectOptions={projectOptions}
+    />
     <ReplaceStaffDialog
       assignment={replacingAssignment}
       onClose={() => setReplacingAssignment(null)}
