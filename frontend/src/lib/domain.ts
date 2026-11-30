@@ -738,6 +738,48 @@ export type SubStaffAssignment = {
 export type SubStaffOptions = {
   designations: string[];
   staffNames: string[];
+  /** Keyed by normalized name (lower-case, single spaces, no dots): which projects that person is on. */
+  staffHints?: Record<string, { projectCount: number; projects: string[]; rosterDesignation: string }>;
+};
+
+/** Same key the server matches roster and register names on. */
+export function normalizeStaffName(name: string) {
+  return name.replace(/\./g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** One person on the company (TPI) roster, with the projects the staff register has them on. */
+export type TpiStaffMember = {
+  id: string;
+  srNo: number | null;
+  name: string;
+  designation: string;
+  remark: string;
+  /** Distinct active projects this person is on. */
+  projectCount: number;
+  assignments: Array<{
+    id: string;
+    siteName: string;
+    designation: string;
+    status: SubStaffAssignmentStatus;
+    currentPhase: SubStaffPhase;
+  }>;
+};
+
+export type TpiPlacementSuggestion = {
+  summary: string;
+  source: "ai" | "rules";
+  suggestions: Array<{
+    /** Set when the suggestion is an unfilled ("TO BE NAME") position that can be filled in one click. */
+    openSlotAssignmentId: string | null;
+    siteName: string;
+    designation: string;
+    rate: number;
+    phase: string;
+    reason: string;
+  }>;
+  savedAt: string;
+  stale: boolean;
+  fromCache?: boolean;
 };
 
 /** Which contract window a project is in for planning — attendance is only planned for this one phase

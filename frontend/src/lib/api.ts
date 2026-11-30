@@ -59,6 +59,8 @@ import type {
   SubStaffClashSolution,
   SubStaffPlanRow,
   SubStaffProjectPeriod,
+  TpiStaffMember,
+  TpiPlacementSuggestion,
   SubStaffProjectPeriodUpdate,
   SubStaffReassignProjectResult,
   SubStaffRenameDesignationResult,
@@ -1581,6 +1583,42 @@ export const api = {
     return request<{ appliedCount: number }>("/sub-staff/clashes/solution/apply", {
       method: "POST",
       body: JSON.stringify(payload)
+    });
+  },
+
+  getTpiRoster() {
+    return request<TpiStaffMember[]>("/sub-staff/roster");
+  },
+
+  createTpiStaffMember(payload: { name: string; designation?: string; remark?: string }) {
+    return request<TpiStaffMember>("/sub-staff/roster", { method: "POST", body: JSON.stringify(payload) });
+  },
+
+  updateTpiStaffMember(id: string, payload: { name?: string; designation?: string; remark?: string }) {
+    return request<TpiStaffMember>(`/sub-staff/roster/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+  },
+
+  deleteTpiStaffMember(id: string) {
+    return request<{ deleted: boolean }>(`/sub-staff/roster/${id}`, { method: "DELETE" });
+  },
+
+  importTpiRoster(rows: Array<{ srNo: number | null; name: string; designation: string }>) {
+    return request<{ created: number; updated: number; skipped: number }>("/sub-staff/roster/import", {
+      method: "POST",
+      body: JSON.stringify({ rows })
+    });
+  },
+
+  /** The saved placement suggestion, if any — never calls the AI. */
+  getSavedTpiPlacement(id: string) {
+    return request<{ saved: TpiPlacementSuggestion | null }>(`/sub-staff/roster/${id}/placement`);
+  },
+
+  /** Returns the saved suggestion unless `regenerate`; only then (or the first time) asks the AI. */
+  getTpiPlacement(id: string, regenerate = false) {
+    return request<TpiPlacementSuggestion>(`/sub-staff/roster/${id}/placement`, {
+      method: "POST",
+      body: JSON.stringify({ regenerate })
     });
   },
 

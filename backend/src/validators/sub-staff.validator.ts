@@ -90,6 +90,33 @@ export const bulkRenameDesignationSchema = z.object({
   toDesignation: z.string().trim().min(1)
 });
 
+export const createTpiStaffSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  designation: z.string().trim().max(200).optional(),
+  remark: z.string().trim().max(1000).optional()
+});
+
+export const updateTpiStaffSchema = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+  designation: z.string().trim().max(200).optional(),
+  remark: z.string().trim().max(1000).optional()
+});
+
+export const importTpiStaffSchema = z.object({
+  rows: z
+    .array(
+      z.object({
+        srNo: z.coerce.number().int().min(0).nullable().optional(),
+        name: z.string().trim().max(200),
+        designation: z.string().trim().max(200).optional()
+      })
+    )
+    .min(1, "No rows to import")
+    .max(5000)
+});
+
+export const tpiPlacementSchema = z.object({ regenerate: z.boolean().optional() });
+
 export const updateProjectPeriodSchema = z.object({
   siteName: z.string().trim().min(1).max(200),
   constructionPeriodMonths: z.coerce.number().min(0).max(600).optional(),

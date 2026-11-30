@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { ChartContainer } from "@/components/ui/chart";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Download, Loader2 } from "lucide-react";
-import { downloadStaffDistributionReport } from "@/lib/sub-staff-pdf";
+import { downloadStaffDistributionReport, downloadStaffMonthlyPlanReport } from "@/lib/sub-staff-pdf";
 import { buildMonthlyBreakdown, type MonthlyBreakdownMonth } from "@/lib/sub-staff-timeline";
 import { SubStaffPlanTable } from "@/components/substaff/SubStaffPlanTable";
 
@@ -131,6 +131,13 @@ export function StaffProfileDialog({
   const monthly = useMemo(() => buildMonthlyBreakdown(filteredMatches), [filteredMatches]);
   const filtersActive = Boolean(designationFilter.trim() || projectFilter.trim());
 
+  // Every project this person is on this month (ignoring page filters) — the attendance plan PDF needs
+  // the whole 30-day picture, not just the filtered rows.
+  const personMonthRows = useMemo(
+    () => planRows.filter((r) => r.assignment.staffName.trim().toLowerCase() === normalized),
+    [planRows, normalized]
+  );
+
   const thisMonthRows = useMemo(() => {
     const designationQ = designationFilter.trim().toLowerCase();
     const projectQ = projectFilter.trim().toLowerCase();
@@ -231,6 +238,17 @@ export function StaffProfileDialog({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h4 className="text-sm font-semibold">This month's plan — Construction &amp; DLP planned days</h4>
                 <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5 h-8 text-xs"
+                    disabled={loadingPlan || personMonthRows.length === 0}
+                    title="All of this person's projects for the selected month, with how the days were split"
+                    onClick={() => downloadStaffMonthlyPlanReport(planYear, planMonth, [personMonthRows])}
+                  >
+                    <Download className="h-3.5 w-3.5" /> Plan PDF
+                  </Button>
                   <Select value={String(planMonth)} onValueChange={(v) => setPlanMonth(Number(v))}>
                     <SelectTrigger className="w-36 h-8 text-xs">
                       <SelectValue />

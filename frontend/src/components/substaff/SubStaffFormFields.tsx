@@ -1,5 +1,12 @@
 import { useState } from "react";
-import type { SubStaffAssignment, SubStaffAssignmentStatus, SubStaffClientCategory, SubStaffEotAppliesTo } from "@/lib/domain";
+import { normalizeStaffName } from "@/lib/domain";
+import type {
+  SubStaffAssignment,
+  SubStaffAssignmentStatus,
+  SubStaffClientCategory,
+  SubStaffEotAppliesTo,
+  SubStaffOptions
+} from "@/lib/domain";
 
 export type ProjectOption = { id: string; name: string; projectNumber: string | null };
 
@@ -170,12 +177,15 @@ function OptionPickerField({
   value,
   options,
   onChange,
-  placeholder
+  placeholder,
+  labelFor
 }: {
   value: string;
   options: string[];
   onChange: (value: string) => void;
   placeholder: string;
+  /** Optional display text per option (e.g. "NAME — on 2 projects"); the value stays the plain option. */
+  labelFor?: (option: string) => string;
 }) {
   const [otherMode, setOtherMode] = useState(false);
 
@@ -216,7 +226,7 @@ function OptionPickerField({
       <option value="__none__">Select {placeholder}</option>
       {optionList.map((opt) => (
         <option key={opt} value={opt}>
-          {opt}
+          {labelFor ? labelFor(opt) : opt}
         </option>
       ))}
       <option value="__other__">Other (type custom)</option>
@@ -339,6 +349,7 @@ export function SubStaffFormFields({
   designationOptions,
   staffNameOptions,
   projectOptions,
+  staffHints,
   readOnly = false
 }: {
   value: SubStaffFormState;
@@ -346,8 +357,12 @@ export function SubStaffFormFields({
   designationOptions: string[];
   staffNameOptions: string[];
   projectOptions: ProjectOption[];
+  /** Per-person project load (from the roster + register) — shown beside each name in the picker. */
+  staffHints?: SubStaffOptions["staffHints"];
   readOnly?: boolean;
 }) {
+  const hintFor = (name: string) => staffHints?.[normalizeStaffName(name)];
+  const selectedHint = value.staffName.trim() ? hintFor(value.staffName) : undefined;
   return (
     <div className="space-y-4">
       <div>
@@ -363,8 +378,29 @@ export function SubStaffFormFields({
                 options={staffNameOptions}
                 onChange={(staffName) => onChange({ staffName })}
                 placeholder="staff name"
+                labelFor={
+                  staffHints
+                    ? (name) => {
+                        const hint = hintFor(name);
+                        if (!hint) return name;
+                        return hint.projectCount === 0
+                          ? `${name} — not on any project`
+                          : `${name} — on ${hint.projectCount} project${hint.projectCount === 1 ? "" : "s"}`;
+                      }
+                    : undefined
+                }
               />
             )}
+            {!readOnly && selectedHint ? (
+              <p
+                className={`mt-1 text-[11px] ${selectedHint.projectCount >= 2 ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}
+              >
+                {selectedHint.projectCount === 0
+                  ? "Not on any project yet"
+                  : `Already on ${selectedHint.projectCount} project${selectedHint.projectCount === 1 ? "" : "s"}: ${selectedHint.projects.join(", ")}`}
+                {selectedHint.rosterDesignation ? ` · TPI designation: ${selectedHint.rosterDesignation}` : ""}
+              </p>
+            ) : null}
           </div>
           <div>
             <label className={labelClass}>Designation</label>

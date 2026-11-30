@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { subStaffRepository } from "../repositories/sub-staff.repository.js";
 import { projectRepository } from "../repositories/project.repository.js";
+import { tpiStaffRepository } from "../repositories/tpi-staff.repository.js";
 import { projectService } from "./project.service.js";
 import { notFound, badRequest } from "../utils/errors.js";
 import { env } from "../config/env.js";
@@ -34,6 +35,11 @@ type AssignmentFields = {
   remark?: string;
   status?: SubStaffAssignmentStatus;
 };
+
+/** Matching key between roster names and staff-register names: case, extra spaces and dots ignored. */
+export function normalizeStaffName(name: string) {
+  return name.replace(/\./g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+}
 
 function round2(value: number) {
   return Math.round((value || 0) * 100) / 100;
@@ -552,15 +558,43 @@ export const subStaffService = {
     return rows.map(serializeAssignment);
   },
 
+  /**
+   * Dropdown options for the staff form. Staff names include everyone on the TPI roster as well as
+   * the register, and `staffHints` says, per name, which projects that person is already on — so
+   * picking someone in Add Staff immediately shows how loaded they are.
+   */
   async getOptions() {
-    const [designations, staffNames] = await Promise.all([
+    const [designations, staffNames, roster, active] = await Promise.all([
       subStaffRepository.distinctDesignations(),
-      subStaffRepository.distinctStaffNames()
+      subStaffRepository.distinctStaffNames(),
+      tpiStaffRepository.list(),
+      subStaffRepository.list({ status: "ACTIVE" })
     ]);
     const merged = new Set([...DESIGNATION_SEED, ...designations]);
+
+    const names = new Map<string, string>();
+    for (const name of staffNames) names.set(normalizeStaffName(name), name);
+    for (const m of roster) if (!names.has(m.nameKey)) names.set(normalizeStaffName(m.name), m.name);
+
+    const staffHints: Record<string, { projectCount: number; projects: string[]; rosterDesignation: string }> = {};
+    for (const m of roster) {
+      staffHints[normalizeStaffName(m.name)] = { projectCount: 0, projects: [], rosterDesignation: m.designation };
+    }
+    for (const row of active) {
+      if (this._isOpenSlotName(row.staffName)) continue;
+      const key = normalizeStaffName(row.staffName);
+      const hint = (staffHints[key] ??= { projectCount: 0, projects: [], rosterDesignation: "" });
+      const label = `${row.siteName} (${row.designation || "—"})`;
+      if (!hint.projects.includes(label)) hint.projects.push(label);
+    }
+    for (const hint of Object.values(staffHints)) {
+      hint.projectCount = new Set(hint.projects.map((p) => p.replace(/ \(.*\)$/, "").toLowerCase())).size;
+    }
+
     return {
       designations: Array.from(merged).sort((a, b) => a.localeCompare(b)),
-      staffNames: staffNames.sort((a, b) => a.localeCompare(b))
+      staffNames: [...names.values()].sort((a, b) => a.localeCompare(b)),
+      staffHints
     };
   },
 

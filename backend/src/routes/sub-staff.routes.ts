@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { subStaffController } from "../controllers/sub-staff.controller.js";
+import { tpiStaffController } from "../controllers/tpi-staff.controller.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireRole } from "../middleware/rbac.js";
 import { validate } from "../middleware/validate.js";
@@ -11,6 +12,10 @@ import {
   applyClashSolutionSchema,
   clashSolutionSchema,
   confirmPlanDaySchema,
+  createTpiStaffSchema,
+  importTpiStaffSchema,
+  tpiPlacementSchema,
+  updateTpiStaffSchema,
   generatePlanSchema,
   setPlanDaySchema,
   updateProjectPeriodSchema,
@@ -42,6 +47,19 @@ subStaffRouter.post(
   validate(clashSolutionSchema),
   asyncHandler(subStaffController.getClashSolution)
 );
+// TPI company staff roster
+subStaffRouter.get("/roster", asyncHandler(tpiStaffController.list));
+subStaffRouter.post("/roster", validate(createTpiStaffSchema), asyncHandler(tpiStaffController.create));
+subStaffRouter.post("/roster/import", validate(importTpiStaffSchema), asyncHandler(tpiStaffController.importRows));
+subStaffRouter.get("/roster/:memberId/placement", asyncHandler(tpiStaffController.getSavedPlacement));
+subStaffRouter.post(
+  "/roster/:memberId/placement",
+  validate(tpiPlacementSchema),
+  asyncHandler(tpiStaffController.getPlacement)
+);
+subStaffRouter.patch("/roster/:memberId", validate(updateTpiStaffSchema), asyncHandler(tpiStaffController.update));
+subStaffRouter.delete("/roster/:memberId", asyncHandler(tpiStaffController.remove));
+
 subStaffRouter.get("/project-periods", asyncHandler(subStaffController.listProjectPeriods));
 subStaffRouter.patch(
   "/project-periods",

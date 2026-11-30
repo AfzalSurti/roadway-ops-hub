@@ -1284,3 +1284,21 @@ model SubStaffAiCache {
 
   @@unique([kind, cacheKey])
 }
+
+/// Company (TPI) staff roster — every employee by name and company designation, independent of any
+/// project. Matched by name against SubStaffAssignment to show how many projects each person is on,
+/// and to suggest a placement for people who aren't on any project yet.
+model TpiStaffMember {
+  id          String   @id @default(cuid())
+  srNo        Int?
+  name        String
+  /// Lower-cased, whitespace-collapsed name — the matching key against staff-register names, and what
+  /// keeps a re-import from creating duplicates.
+  nameKey     String   @unique
+  designation String   @default("")
+  remark      String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([srNo])
+}

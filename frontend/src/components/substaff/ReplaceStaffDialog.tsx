@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { SubStaffAssignment } from "@/lib/domain";
 import {
@@ -57,6 +57,8 @@ export function ReplaceStaffDialog({
   projectOptions: ProjectOption[];
 }) {
   const queryClient = useQueryClient();
+  // Same options query the main page uses (cached) — brings in roster names and each person's project load.
+  const { data: liveOptions } = useQuery({ queryKey: ["sub-staff-options"], queryFn: () => api.getSubStaffOptions() });
   const [lastDay, setLastDay] = useState(todayInput());
   const [newForm, setNewForm] = useState<SubStaffFormState>(emptySubStaffForm);
 
@@ -146,8 +148,9 @@ export function ReplaceStaffDialog({
                 setNewForm((prev) => applySubStaffDefaults({ ...prev, ...patch }, changedKey));
               }}
               designationOptions={designationOptions}
-              staffNameOptions={staffNameOptions}
+              staffNameOptions={liveOptions?.staffNames ?? staffNameOptions}
               projectOptions={projectOptions}
+              staffHints={liveOptions?.staffHints}
             />
           </div>
         </div>

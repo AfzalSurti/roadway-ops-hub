@@ -32,8 +32,9 @@ import { ClashSolutionDialog } from "@/components/substaff/ClashSolutionDialog";
 import { ReassignmentSuggestionsDialog } from "@/components/substaff/ReassignmentSuggestionsDialog";
 import { DataCleanupDialog } from "@/components/substaff/DataCleanupDialog";
 import { ProjectPeriodsPanel } from "@/components/substaff/ProjectPeriodsPanel";
+import { TpiRosterPanel } from "@/components/substaff/TpiRosterPanel";
 import { downloadSubStaffImportTemplate } from "@/lib/sub-staff-import";
-import { downloadSiteMonthlyPlanReport } from "@/lib/sub-staff-pdf";
+import { downloadSiteMonthlyPlanReport, downloadStaffMonthlyPlanReport } from "@/lib/sub-staff-pdf";
 import { AlertTriangle, Download, FileUp, Loader2, Plus, RefreshCw, Sparkles, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 
@@ -131,7 +132,10 @@ export default function StaffPlanning() {
   const refreshAssignments = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["sub-staff-assignments"] }),
-      queryClient.invalidateQueries({ queryKey: ["sub-staff-clashes"] })
+      queryClient.invalidateQueries({ queryKey: ["sub-staff-clashes"] }),
+      // Project counts beside names (roster tab + staff-name picker) depend on these records too.
+      queryClient.invalidateQueries({ queryKey: ["tpi-roster"] }),
+      queryClient.invalidateQueries({ queryKey: ["sub-staff-options"] })
     ]);
 
   const addMutation = useMutation({
@@ -272,10 +276,11 @@ export default function StaffPlanning() {
       ) : null}
 
       <Tabs defaultValue="data-entry">
-        <TabsList className="grid w-full max-w-xl grid-cols-3">
+        <TabsList className="grid w-full max-w-2xl grid-cols-4">
           <TabsTrigger value="data-entry">Data Entry</TabsTrigger>
           <TabsTrigger value="planning">Planning</TabsTrigger>
           <TabsTrigger value="project-periods">Project Periods</TabsTrigger>
+          <TabsTrigger value="roster">TPI Staff Roster</TabsTrigger>
         </TabsList>
 
         <TabsContent value="data-entry" className="space-y-4 pt-4">
@@ -480,6 +485,19 @@ export default function StaffPlanning() {
               <RefreshCw className="h-4 w-4" />
               {generatePlanMutation.isPending ? "Generating..." : "Generate / Refresh Plan"}
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              disabled={planByPerson.length === 0}
+              title="One page per staff member shown below (current filters apply), with how each person's days were split"
+              onClick={() =>
+                downloadStaffMonthlyPlanReport(planYear, planMonth, planByPerson, `${planByPerson.length}-Staff`)
+              }
+            >
+              <Download className="h-4 w-4" />
+              Staff Plans PDF ({planByPerson.length})
+            </Button>
           </div>
           <div className="glass-panel p-4 flex flex-wrap items-center gap-3">
             <SearchableSelect
@@ -541,9 +559,32 @@ export default function StaffPlanning() {
                         >
                           {staffName}
                         </button>
-                        <Badge variant={totalDays > 30 ? "destructive" : "secondary"}>
-                          {totalDays.toFixed(1)} / 30 days this month
-                        </Badge>
+                        <span className="inline-flex items-center gap-2">
+                          <Badge variant={totalDays > 30 ? "destructive" : "secondary"}>
+                            {totalDays.toFixed(1)} / 30 days this month
+                          </Badge>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 gap-1 text-xs"
+                            title={`Download ${staffName}'s attendance plan for ${MONTH_NAMES[planMonth - 1]} ${planYear}`}
+                            onClick={() =>
+                              downloadStaffMonthlyPlanReport(
+                                planYear,
+                                planMonth,
+                                // all of this person's sites, even ones hidden by the project/designation filters
+                                [
+                                  planRows.filter(
+                                    (r) => r.assignment.staffName.trim().toLowerCase() === staffName.trim().toLowerCase()
+                                  )
+                                ]
+                              )
+                            }
+                          >
+                            <Download className="h-3.5 w-3.5" /> PDF
+                          </Button>
+                        </span>
                       </div>
                       <SubStaffPlanTable
                         rows={rows}
@@ -598,6 +639,27 @@ export default function StaffPlanning() {
         <TabsContent value="project-periods" className="pt-4">
           <ProjectPeriodsPanel onOpenProject={setProfileProjectName} />
         </TabsContent>
+
+        <TabsContent value="roster" className="pt-4">
+          <TpiRosterPanel
+            onOpenStaff={setProfileStaffName}
+            onAddToProject={(name, designation, siteName) => {
+              const project = projectOptions.find(
+                (p) => p.name.trim().toLowerCase() === siteName.trim().toLowerCase()
+              );
+              setAddForm({
+                ...emptySubStaffForm,
+                staffName: name,
+                designation,
+                siteName: project?.name ?? siteName,
+                projectId: project?.id ?? "",
+                projectNumber: project?.projectNumber ?? "",
+                clientCategory: /morth/i.test(siteName) ? "MORTH" : /nhai/i.test(siteName) ? "NHAI" : "OTHER"
+              });
+              setShowAdd(true);
+            }}
+          />
+        </TabsContent>
       </Tabs>
 
       <Dialog open={showAdd} onOpenChange={setShowAdd}>
@@ -615,6 +677,7 @@ export default function StaffPlanning() {
             designationOptions={options?.designations ?? []}
             staffNameOptions={options?.staffNames ?? []}
             projectOptions={projectOptions}
+            staffHints={options?.staffHints}
           />
           <DialogFooter className="gap-2">
             <Button variant="ghost" onClick={() => setShowAdd(false)}>
@@ -644,6 +707,7 @@ export default function StaffPlanning() {
             designationOptions={options?.designations ?? []}
             staffNameOptions={options?.staffNames ?? []}
             projectOptions={projectOptions}
+            staffHints={options?.staffHints}
           />
           <DialogFooter className="gap-2 sm:justify-between">
             <Button
