@@ -879,6 +879,7 @@ export type SubStaffProjectPeriodUpdate = {
   eotAppliesTo?: SubStaffEotAppliesTo;
   startDate?: string | null;
   lastBilledDate?: string | null;
+  lastBilledMonth?: string | null;
   mmEot?: number;
 };
 

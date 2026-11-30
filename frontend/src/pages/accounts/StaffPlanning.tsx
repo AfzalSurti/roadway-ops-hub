@@ -33,21 +33,11 @@ import { ReassignmentSuggestionsDialog } from "@/components/substaff/Reassignmen
 import { DataCleanupDialog } from "@/components/substaff/DataCleanupDialog";
 import { ProjectPeriodsPanel } from "@/components/substaff/ProjectPeriodsPanel";
 import { TpiRosterPanel } from "@/components/substaff/TpiRosterPanel";
+import { SubStaffRegisterTable } from "@/components/substaff/SubStaffRegisterTable";
 import { downloadSubStaffImportTemplate } from "@/lib/sub-staff-import";
 import { downloadSiteMonthlyPlanReport, downloadStaffMonthlyPlanReport } from "@/lib/sub-staff-pdf";
 import { AlertTriangle, Download, FileUp, Loader2, Plus, RefreshCw, Sparkles, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
-
-function money(value: number) {
-  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value || 0);
-}
-
-function formatDate(value: string | null) {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-}
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -356,7 +346,7 @@ export default function StaffPlanning() {
             </div>
           </div>
 
-          <div className="glass-panel p-5">
+          <div className="glass-panel p-3">
             {loadingAssignments ? (
               <p className="text-sm text-muted-foreground inline-flex items-center gap-2 p-6">
                 <Loader2 className="h-4 w-4 animate-spin" /> Loading records...
@@ -366,74 +356,13 @@ export default function StaffPlanning() {
                 No records yet. Click "Add Staff" or "Import Excel" to begin.
               </p>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-border/40">
-                <table className="w-full text-sm min-w-[1100px]">
-                  <thead>
-                    <tr className="bg-secondary/30 text-muted-foreground">
-                      <th className="p-2.5 text-left font-medium">Staff Name</th>
-                      <th className="p-2.5 text-left font-medium">Designation</th>
-                      <th className="p-2.5 text-left font-medium">Project Name</th>
-                      <th className="p-2.5 text-left font-medium">Project No.</th>
-                      <th className="p-2.5 text-left font-medium">Co-Ordinator</th>
-                      <th className="p-2.5 text-right font-medium">Rate</th>
-                      <th className="p-2.5 text-right font-medium">Total MM</th>
-                      <th className="p-2.5 text-right font-medium">Used MM</th>
-                      <th className="p-2.5 text-right font-medium">Staff Balance MM</th>
-                      <th className="p-2.5 text-left font-medium">Start Date</th>
-                      <th className="p-2.5 text-left font-medium">End Date</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {assignments.map((entry) => (
-                      <tr
-                        key={entry.id}
-                        className="border-t border-border/20 hover:bg-secondary/20 cursor-pointer"
-                        onClick={() => openEdit(entry)}
-                      >
-                        <td className="p-2.5 font-medium">
-                          <button
-                            type="button"
-                            className="underline underline-offset-2 hover:text-primary"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setProfileStaffName(entry.staffName);
-                            }}
-                          >
-                            {entry.staffName}
-                          </button>
-                        </td>
-                        <td className="p-2.5">{entry.designation || "—"}</td>
-                        <td className="p-2.5">
-                          {entry.siteName ? (
-                            <button
-                              type="button"
-                              className="underline underline-offset-2 hover:text-primary"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setProfileProjectName(entry.siteName);
-                              }}
-                            >
-                              {entry.siteName}
-                            </button>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                        <td className="p-2.5">{entry.projectNumber || "—"}</td>
-                        <td className="p-2.5">{entry.coOrdinator || "—"}</td>
-                        <td className="p-2.5 text-right tabular-nums">{money(entry.rate)}</td>
-                        <td className="p-2.5 text-right tabular-nums">{entry.totalMm.toFixed(2)}</td>
-                        <td className="p-2.5 text-right tabular-nums">{entry.usedMm.toFixed(2)}</td>
-                        <td className="p-2.5 text-right tabular-nums font-medium">
-                          {(entry.totalMm - entry.usedMm).toFixed(2)}
-                        </td>
-                        <td className="p-2.5 whitespace-nowrap">{formatDate(entry.startDate)}</td>
-                        <td className="p-2.5 whitespace-nowrap">{formatDate(entry.endDate)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <SubStaffRegisterTable
+                entries={assignments}
+                projectFilter={searchProject}
+                onOpenEdit={openEdit}
+                onOpenStaff={setProfileStaffName}
+                onOpenProject={setProfileProjectName}
+              />
             )}
           </div>
         </TabsContent>

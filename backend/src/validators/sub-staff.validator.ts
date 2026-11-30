@@ -125,5 +125,6 @@ export const updateProjectPeriodSchema = z.object({
   eotAppliesTo: eotAppliesTo.optional(),
   startDate: z.string().trim().max(40).nullable().optional(),
   lastBilledDate: z.string().trim().max(40).nullable().optional(),
+  lastBilledMonth: z.string().trim().max(40).nullable().optional(),
   mmEot: z.coerce.number().min(0).max(600).optional()
 });

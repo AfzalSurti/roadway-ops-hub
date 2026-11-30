@@ -259,7 +259,8 @@ export function computeMetrics(
   const billedConsMonths = Math.min(elapsedMonths, constructionPeriodMonths);
   const billedDlpMonths = Math.max(0, elapsedMonths - constructionPeriodMonths);
   const remainingConsMonths = round2(constructionPeriodMonths - billedConsMonths);
-  const remainingDlpMonths = round2(dlpWindowMonths - billedDlpMonths);
+  // Never negative: billing past the end of the DLP window just means the project is completed.
+  const remainingDlpMonths = Math.max(0, round2(dlpWindowMonths - billedDlpMonths));
 
   const mmConstructionTotal = (assignment.mmConstruction || 0) + (eotOnConstruction ? assignment.mmEot || 0 : 0);
   const mmDlpTotal = (assignment.mmDlp || 0) + (eotOnConstruction ? 0 : assignment.mmEot || 0);
@@ -1287,6 +1288,7 @@ export const subStaffService = {
       eotAppliesTo?: SubStaffEotAppliesTo;
       startDate?: string | null;
       lastBilledDate?: string | null;
+      lastBilledMonth?: string | null;
       mmEot?: number;
     }
   ) {
@@ -1299,6 +1301,7 @@ export const subStaffService = {
 
     const startDate = parseDateField(fields.startDate);
     const lastBilledDate = parseDateField(fields.lastBilledDate);
+    const lastBilledMonth = parseDateField(fields.lastBilledMonth);
 
     await subStaffRepository.updateManyIndividually(
       rows.map((row) => {
@@ -1321,6 +1324,7 @@ export const subStaffService = {
         if (fields.eotAppliesTo) data.eotAppliesTo = fields.eotAppliesTo;
         if (startDate !== undefined) data.startDate = startDate;
         if (lastBilledDate !== undefined) data.lastBilledDate = lastBilledDate;
+        if (lastBilledMonth !== undefined) data.lastBilledMonth = lastBilledMonth;
         if (periodChanged) {
           const computedEnd = defaultEndDate(effectiveStart, totalPeriodMonths);
           if (computedEnd) data.endDate = computedEnd;
