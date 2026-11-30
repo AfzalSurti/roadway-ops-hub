@@ -27,7 +27,8 @@ export function readTpiRosterFile(file: ArrayBuffer): { rows: TpiRosterImportRow
     if (n !== -1) {
       headerRow = r;
       nameCol = n;
-      designationCol = cells.findIndex((c) => c.includes("designation") || c === "post" || c === "position");
+      // "desig" also catches common misspellings such as "Desigantion".
+      designationCol = cells.findIndex((c) => c.startsWith("desig") || c === "post" || c === "position");
       srCol = cells.findIndex((c) => /^(sr|s\.?\s*no|sr\.?\s*no|no)\b/.test(c));
     }
   }
