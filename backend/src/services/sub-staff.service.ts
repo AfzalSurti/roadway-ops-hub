@@ -170,6 +170,10 @@ export type AssignmentMetrics = {
   /** Months of billing actually recorded so far — from Start Date to Last Billed Date (never "today"
    * or End Date), the client's own "TOTAL BILLING DONE" figure. */
   billedMonthsTotal: number;
+  /** Months of the project completed before the planned month starts — the billed months, or, when
+   * planning a month further ahead than the last bill, the calendar time up to that month. This is
+   * what decides the month's phase and the remaining months. */
+  elapsedMonthsForMonth: number;
   /** Sum of the two phases below — used for cross-project priority (whichever project finishes soonest). */
   totalRemainingMonths: number;
   /** Sum of the two phases below — the figure the monthly planner actually allocates against. */
@@ -237,8 +241,17 @@ export function computeMetrics(
   const constructionPeriodMonths = (assignment.constructionPeriodMonths || 0) + (eotOnConstruction ? assignment.eotMonths || 0 : 0);
   const dlpWindowMonths = (assignment.dlpMonths || 0) + (eotOnConstruction ? 0 : assignment.eotMonths || 0);
 
-  const billedConsMonths = Math.min(billedMonthsTotal, constructionPeriodMonths);
-  const billedDlpMonths = Math.max(0, billedMonthsTotal - constructionPeriodMonths);
+  // The phase belongs to the month being planned: by the start of that month at least the billed time
+  // has passed — and, when planning further ahead than the last bill, the calendar time up to the
+  // month's start. For the month right after the last bill both are the same (e.g. last bill 31 Oct
+  // -> November is decided by Start Date -> 31 Oct).
+  const monthStart = new Date(Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth(), 1, 12, 0, 0));
+  const dayBeforeMonth = new Date(monthStart.getTime() - 86_400_000);
+  const calendarElapsed =
+    assignment.startDate && assignment.lastBilledDate ? Math.max(0, monthsBetween(assignment.startDate, dayBeforeMonth)) : 0;
+  const elapsedMonths = Math.max(billedMonthsTotal, calendarElapsed);
+  const billedConsMonths = Math.min(elapsedMonths, constructionPeriodMonths);
+  const billedDlpMonths = Math.max(0, elapsedMonths - constructionPeriodMonths);
   const remainingConsMonths = round2(constructionPeriodMonths - billedConsMonths);
   const remainingDlpMonths = round2(dlpWindowMonths - billedDlpMonths);
 
@@ -257,7 +270,7 @@ export function computeMetrics(
   const hasPeriodData = constructionPeriodMonths + dlpWindowMonths > 0;
   const currentPhase: SubStaffPhase = !hasPeriodData
     ? "CONSTRUCTION"
-    : billedMonthsTotal < constructionPeriodMonths
+    : elapsedMonths < constructionPeriodMonths
       ? "CONSTRUCTION"
       : remainingDlpMonths > 0
         ? "DLP"
@@ -298,6 +311,7 @@ export function computeMetrics(
     phaseRemainingMonths: round2(phaseRemainingMonths),
     balanceMm,
     billedMonthsTotal: round2(billedMonthsTotal),
+    elapsedMonthsForMonth: round2(elapsedMonths),
     totalRemainingMonths,
     suggestedDaysPerMonth,
     remainingConsMonths,
@@ -324,6 +338,8 @@ type PlanSourceRow = Parameters<typeof computeMetrics>[0] & {
 export type PlanAllocation = {
   plannedDaysConstruction: number;
   plannedDaysDlp: number;
+  /** A confirmed row whose saved days are split across both phases — Generate rewrites it into one. */
+  needsPhaseFix?: boolean;
   /** Plain-language "how these days were worked out" for this row — phase, pace and priority. */
   note: string;
   /** 1-based position in this person's priority order this month; null when not competing for days. */
@@ -346,6 +362,18 @@ const PHASE_LABEL: Record<SubStaffPhase, string> = {
   COMPLETED: "Completed"
 };
 
+/** Puts a month's total days into the one phase the project is in. A Completed project has no phase
+ * left, so its days stay exactly as saved (nothing to move them into). */
+function phaseOnly(
+  phase: SubStaffPhase,
+  days: number,
+  existing: { plannedDaysConstruction: number; plannedDaysDlp: number }
+) {
+  if (phase === "CONSTRUCTION") return { plannedDaysConstruction: round2(days), plannedDaysDlp: 0 };
+  if (phase === "DLP") return { plannedDaysConstruction: 0, plannedDaysDlp: round2(days) };
+  return { plannedDaysConstruction: existing.plannedDaysConstruction, plannedDaysDlp: existing.plannedDaysDlp };
+}
+
 /** Why this project is in the phase it's in — the Start Date -> Last Billed Date calculation spelled out. */
 function describePhase(row: PlanSourceRow, metrics: AssignmentMetrics) {
   const eotOnConstruction = row.eotAppliesTo === "CONSTRUCTION";
@@ -353,7 +381,9 @@ function describePhase(row: PlanSourceRow, metrics: AssignmentMetrics) {
   const dlpWindow = (row.dlpMonths || 0) + (eotOnConstruction ? 0 : row.eotMonths || 0);
   const billedBasis = row.startDate
     ? row.lastBilledDate
-      ? `${metrics.billedMonthsTotal.toFixed(2)} months billed (start ${fmtDate(row.startDate)} → last bill ${fmtDate(row.lastBilledDate)})`
+      ? metrics.elapsedMonthsForMonth > metrics.billedMonthsTotal + 0.01
+        ? `${metrics.elapsedMonthsForMonth.toFixed(2)} months completed by the start of this month (start ${fmtDate(row.startDate)}; last bill ${fmtDate(row.lastBilledDate)} = ${metrics.billedMonthsTotal.toFixed(2)} months billed, plus the months since)`
+        : `${metrics.billedMonthsTotal.toFixed(2)} months billed (start ${fmtDate(row.startDate)} → last bill ${fmtDate(row.lastBilledDate)})`
       : `0 months billed (start ${fmtDate(row.startDate)}, no Last Billed Date yet)`
     : "0 months billed (no Start Date entered)";
   const eotNote = row.eotMonths ? ` incl. ${row.eotMonths} months EOT` : "";
@@ -388,14 +418,20 @@ export function allocatePersonMonth(group: PlanSourceRow[], year: number, month:
   let budget = 30;
   for (const { row, metrics, existing } of entries) {
     if (!existing || existing.autoPlanned) continue;
-    const days = existing.plannedDaysConstruction + existing.plannedDaysDlp;
+    const days = round2(existing.plannedDaysConstruction + existing.plannedDaysDlp);
     if (!isFullTimeDesignation(row.designation)) budget = round2(Math.max(0, budget - days));
+    // Confirmed days are kept, but always in this month's phase only — an older Construction + DLP
+    // split for the same month is folded into the one phase the project is actually in.
+    const normalized = phaseOnly(metrics.currentPhase, days, existing);
+    const wasSplit =
+      normalized.plannedDaysConstruction !== existing.plannedDaysConstruction ||
+      normalized.plannedDaysDlp !== existing.plannedDaysDlp;
     result.set(row.id, {
-      plannedDaysConstruction: existing.plannedDaysConstruction,
-      plannedDaysDlp: existing.plannedDaysDlp,
-      note: `${describePhase(row, metrics)} Confirmed by you at ${days.toFixed(1)} day(s) — locked, and counted against this person's 30-day month.`,
+      ...normalized,
+      note: `${describePhase(row, metrics)} Confirmed by you at ${days.toFixed(1)} day(s) — locked, and counted against this person's 30-day month.${wasSplit ? ` These days were split between Construction and DLP; they are all moved to ${PHASE_LABEL[metrics.currentPhase]} on the next Generate / Refresh Plan.` : ""}`,
       priorityRank: null,
-      locked: true
+      locked: true,
+      needsPhaseFix: wasSplit
     });
   }
 
@@ -889,14 +925,14 @@ export const subStaffService = {
     const writes: Array<Promise<unknown>> = [];
     for (const group of groupByStaff(assignments)) {
       for (const [assignmentId, allocation] of allocatePersonMonth(group, year, month, asOf)) {
-        if (allocation.locked) continue;
+        if (allocation.locked && !allocation.needsPhaseFix) continue;
         writes.push(
           subStaffRepository.upsertPlan(
             assignmentId,
             year,
             month,
             { plannedDaysConstruction: allocation.plannedDaysConstruction, plannedDaysDlp: allocation.plannedDaysDlp },
-            true
+            !allocation.locked // a confirmed row stays confirmed — only its phase is corrected
           )
         );
       }
@@ -909,8 +945,19 @@ export const subStaffService = {
     const assignment = await subStaffRepository.findById(assignmentId);
     if (!assignment) throw notFound("Assignment not found");
     const existing = assignment.inputPlans.find((p) => p.year === year && p.month === month);
-    const plannedDaysConstruction = field === "construction" ? round2(value) : existing?.plannedDaysConstruction ?? 0;
-    const plannedDaysDlp = field === "dlp" ? round2(value) : existing?.plannedDaysDlp ?? 0;
+    const phase = computeMetrics(assignment, new Date(Date.UTC(year, month - 1, 1, 12, 0, 0))).currentPhase;
+    const fieldPhase = field === "construction" ? "CONSTRUCTION" : "DLP";
+    if (value > 0 && phase !== "COMPLETED" && phase !== fieldPhase) {
+      throw badRequest(
+        `This project is in its ${phase === "CONSTRUCTION" ? "Construction" : "DLP"} period for ${month}/${year} — ` +
+          `enter the days as ${phase === "CONSTRUCTION" ? "Construction" : "DLP"} days, not ${fieldPhase === "CONSTRUCTION" ? "Construction" : "DLP"}.`
+      );
+    }
+    let plannedDaysConstruction = field === "construction" ? round2(value) : existing?.plannedDaysConstruction ?? 0;
+    let plannedDaysDlp = field === "dlp" ? round2(value) : existing?.plannedDaysDlp ?? 0;
+    // Entering days for the month's phase clears any old days left in the other phase — one phase per month.
+    if (value > 0 && phase === "CONSTRUCTION") plannedDaysDlp = 0;
+    if (value > 0 && phase === "DLP") plannedDaysConstruction = 0;
     await subStaffRepository.upsertPlan(assignmentId, year, month, { plannedDaysConstruction, plannedDaysDlp }, false);
     return this.getPlanGrid(year, month);
   },

@@ -749,6 +749,8 @@ export type SubStaffAssignmentMetrics = {
   phaseRemainingMonths: number;
   balanceMm: number;
   billedMonthsTotal: number;
+  /** Months completed before the planned month starts — decides the month's phase. */
+  elapsedMonthsForMonth: number;
   totalRemainingMonths: number;
   suggestedDaysPerMonth: number;
   remainingConsMonths: number;
