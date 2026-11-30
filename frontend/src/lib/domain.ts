@@ -740,7 +740,13 @@ export type SubStaffOptions = {
   staffNames: string[];
 };
 
+/** Which contract window a project is in for planning — attendance is only planned for this one phase
+ * in a given month, never split between Construction and DLP. */
+export type SubStaffPhase = "CONSTRUCTION" | "DLP" | "COMPLETED";
+
 export type SubStaffAssignmentMetrics = {
+  currentPhase: SubStaffPhase;
+  phaseRemainingMonths: number;
   balanceMm: number;
   billedMonthsTotal: number;
   totalRemainingMonths: number;
@@ -782,6 +788,46 @@ export type SubStaffPlanRow = {
   plannedDaysConstruction: number;
   plannedDaysDlp: number;
   autoPlanned: boolean;
+  /** What the planner would give this row this month, already fitted into the person's 30-day month. */
+  recommendedDaysConstruction: number;
+  recommendedDaysDlp: number;
+  /** Plain-language explanation of the phase, pace and priority behind the recommended days. */
+  planNote: string;
+  priorityRank: number | null;
+};
+
+/** One project/site's contract period, shared by every staff record on it. */
+export type SubStaffProjectPeriod = {
+  siteName: string;
+  projectId: string | null;
+  projectNumber: string | null;
+  clientCategory: SubStaffClientCategory;
+  staffCount: number;
+  activeStaffCount: number;
+  constructionPeriodMonths: number;
+  dlpMonths: number;
+  eotMonths: number;
+  eotAppliesTo: SubStaffEotAppliesTo;
+  startDate: string | null;
+  lastBilledDate: string | null;
+  endDate: string | null;
+  /** True where this project's staff records disagree on the value shown (the most common one). */
+  mixed: Record<"constructionPeriodMonths" | "dlpMonths" | "eotMonths" | "eotAppliesTo" | "startDate" | "lastBilledDate", boolean>;
+  currentPhase: SubStaffPhase;
+  billedMonthsTotal: number;
+  remainingConsMonths: number;
+  remainingDlpMonths: number;
+};
+
+export type SubStaffProjectPeriodUpdate = {
+  siteName: string;
+  constructionPeriodMonths?: number;
+  dlpMonths?: number;
+  eotMonths?: number;
+  eotAppliesTo?: SubStaffEotAppliesTo;
+  startDate?: string | null;
+  lastBilledDate?: string | null;
+  mmEot?: number;
 };
 
 export type SubStaffReassignProjectResult = {

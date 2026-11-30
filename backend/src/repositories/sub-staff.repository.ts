@@ -114,6 +114,13 @@ export const subStaffRepository = {
     });
   },
 
+  /** Several per-record updates (each with its own derived values) applied atomically. */
+  updateManyIndividually(updates: Array<{ id: string; data: Prisma.SubStaffAssignmentUncheckedUpdateInput }>) {
+    return prisma.$transaction(
+      updates.map(({ id, data }) => prisma.subStaffAssignment.update({ where: { id }, data }))
+    );
+  },
+
   renameDesignation(fromDesignation: string, toDesignation: string) {
     return prisma.subStaffAssignment.updateMany({
       where: { designation: { equals: fromDesignation, mode: "insensitive" } },

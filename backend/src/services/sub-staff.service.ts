@@ -4,7 +4,7 @@ import { projectService } from "./project.service.js";
 import { notFound, badRequest } from "../utils/errors.js";
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
-import type { SubStaffAssignmentStatus, SubStaffClientCategory, SubStaffEotAppliesTo } from "@prisma/client";
+import type { Prisma, SubStaffAssignmentStatus, SubStaffClientCategory, SubStaffEotAppliesTo } from "@prisma/client";
 
 type AssignmentFields = {
   siteName?: string;
@@ -155,7 +155,16 @@ function isFullTimeDesignation(designation: string): boolean {
   return FULL_TIME_DESIGNATIONS.has(designation.trim().toLowerCase());
 }
 
+/** Which contract window the project is in for planning purposes — never both in the same month. */
+export type SubStaffPhase = "CONSTRUCTION" | "DLP" | "COMPLETED";
+
 export type AssignmentMetrics = {
+  /** CONSTRUCTION while billed time (Start Date -> Last Billed Date) is under the Construction period
+   * (+ EOT if it extends Construction); DLP once past it; COMPLETED once the DLP window (+ EOT) is used
+   * up too. Attendance is only ever planned for this one phase in a given month. */
+  currentPhase: SubStaffPhase;
+  /** Remaining months of the current phase only — the deadline that phase's balance MM must be used by. */
+  phaseRemainingMonths: number;
   balanceMm: number;
   /** Months of billing actually recorded so far — from Start Date to Last Billed Date (never "today"
    * or End Date), the client's own "TOTAL BILLING DONE" figure. */
@@ -242,14 +251,26 @@ export function computeMetrics(
   // negative number here would just be confusing noise.
   const staffBalanceMmConstruction = remainingConsMonths > 0 ? rawStaffBalanceMmConstruction : 0;
 
+  // The project is in exactly one phase at a time — Construction until its billed time passes the
+  // Construction period, then DLP — so attendance is only ever suggested for that phase, never split.
+  const hasPeriodData = constructionPeriodMonths + dlpWindowMonths > 0;
+  const currentPhase: SubStaffPhase = !hasPeriodData
+    ? "CONSTRUCTION"
+    : billedMonthsTotal < constructionPeriodMonths
+      ? "CONSTRUCTION"
+      : remainingDlpMonths > 0
+        ? "DLP"
+        : "COMPLETED";
+  const phaseRemainingMonths =
+    currentPhase === "CONSTRUCTION" ? remainingConsMonths : currentPhase === "DLP" ? remainingDlpMonths : 0;
+
   // A single project can never need more than a 30-day month of attendance — cap the displayed
   // suggestion at that physical ceiling rather than showing an implausible "110 days/month".
-  const suggestedDaysConstruction =
-    remainingConsMonths > 0
-      ? Math.max(0, Math.min(30, round2((staffBalanceMmConstruction / remainingConsMonths) * 30)))
-      : 0;
-  const suggestedDaysDlp =
-    remainingDlpMonths > 0 ? Math.max(0, Math.min(30, round2((staffBalanceMmDlp / remainingDlpMonths) * 30))) : 0;
+  const paceDays = (balance: number, months: number) =>
+    months > 0 ? Math.max(0, Math.min(30, round2((balance / months) * 30))) : 0;
+  let suggestedDaysConstruction =
+    currentPhase === "CONSTRUCTION" ? paceDays(staffBalanceMmConstruction, remainingConsMonths) : 0;
+  const suggestedDaysDlp = currentPhase === "DLP" ? paceDays(staffBalanceMmDlp, remainingDlpMonths) : 0;
 
   // If the staff's own contracted MM for a phase is more than the phase's remaining calendar time could
   // ever absorb (at the natural 1 MM = 1 month cap), that excess can never actually be billed before the
@@ -262,17 +283,18 @@ export function computeMetrics(
   const lossAmountDlp = round2(lossMmDlp * (assignment.rate || 0));
 
   const totalRemainingMonths = round2(remainingConsMonths + remainingDlpMonths);
-  let suggestedDaysPerMonth = round2(suggestedDaysConstruction + suggestedDaysDlp);
-  // Neither phase has any contracted time left (e.g. period fields were never filled in on an older
-  // record) but there's still an unclaimed balance — fall back to the old whole-period estimate so the
-  // balance isn't silently stranded at 0 days/month forever.
-  if (totalRemainingMonths <= 0 && balanceMm > 0) {
+  // Older records with no Construction/DLP period filled in at all but still an unclaimed balance — fall
+  // back to the old whole-period estimate (as Construction) so the balance isn't stranded at 0 forever.
+  if (!hasPeriodData && balanceMm > 0) {
     const effectiveEndDate = assignment.endDate ?? defaultEndDate(assignment.startDate, assignment.totalPeriodMonths);
     const fallbackRemaining = effectiveEndDate ? Math.max(0, monthsBetween(asOf, effectiveEndDate)) : 0;
-    suggestedDaysPerMonth = fallbackRemaining > 0 ? round2((balanceMm / fallbackRemaining) * 30) : 30;
+    suggestedDaysConstruction = fallbackRemaining > 0 ? Math.min(30, round2((balanceMm / fallbackRemaining) * 30)) : 30;
   }
+  const suggestedDaysPerMonth = round2(suggestedDaysConstruction + suggestedDaysDlp);
 
   return {
+    currentPhase,
+    phaseRemainingMonths: round2(phaseRemainingMonths),
     balanceMm,
     billedMonthsTotal: round2(billedMonthsTotal),
     totalRemainingMonths,
@@ -288,6 +310,180 @@ export function computeMetrics(
     lossAmountConstruction,
     lossAmountDlp
   };
+}
+
+type PlanSourceRow = Parameters<typeof computeMetrics>[0] & {
+  id: string;
+  siteName: string;
+  staffName: string;
+  designation: string;
+  inputPlans: Array<{ year: number; month: number; plannedDaysConstruction: number; plannedDaysDlp: number; autoPlanned: boolean }>;
+};
+
+export type PlanAllocation = {
+  plannedDaysConstruction: number;
+  plannedDaysDlp: number;
+  /** Plain-language "how these days were worked out" for this row — phase, pace and priority. */
+  note: string;
+  /** 1-based position in this person's priority order this month; null when not competing for days. */
+  priorityRank: number | null;
+  locked: boolean;
+};
+
+function fmtDate(date: Date | null) {
+  if (!date) return "—";
+  return date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+function fmtMoney(value: number) {
+  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(value || 0);
+}
+
+const PHASE_LABEL: Record<SubStaffPhase, string> = {
+  CONSTRUCTION: "Construction",
+  DLP: "DLP",
+  COMPLETED: "Completed"
+};
+
+/** Why this project is in the phase it's in — the Start Date -> Last Billed Date calculation spelled out. */
+function describePhase(row: PlanSourceRow, metrics: AssignmentMetrics) {
+  const eotOnConstruction = row.eotAppliesTo === "CONSTRUCTION";
+  const consWindow = (row.constructionPeriodMonths || 0) + (eotOnConstruction ? row.eotMonths || 0 : 0);
+  const dlpWindow = (row.dlpMonths || 0) + (eotOnConstruction ? 0 : row.eotMonths || 0);
+  const billedBasis = row.startDate
+    ? row.lastBilledDate
+      ? `${metrics.billedMonthsTotal.toFixed(2)} months billed (start ${fmtDate(row.startDate)} → last bill ${fmtDate(row.lastBilledDate)})`
+      : `0 months billed (start ${fmtDate(row.startDate)}, no Last Billed Date yet)`
+    : "0 months billed (no Start Date entered)";
+  const eotNote = row.eotMonths ? ` incl. ${row.eotMonths} months EOT` : "";
+  if (consWindow + dlpWindow <= 0) {
+    return "No Construction/DLP period entered for this project — planned as Construction from the End Date. Fill in the periods under Project Periods for an exact phase.";
+  }
+  if (metrics.currentPhase === "CONSTRUCTION") {
+    return `In Construction period: ${billedBasis} of ${consWindow.toFixed(2)} Construction months${eotOnConstruction ? eotNote : ""} — ${metrics.remainingConsMonths.toFixed(2)} months left, so only Construction days are planned.`;
+  }
+  if (metrics.currentPhase === "DLP") {
+    return `In DLP period: ${billedBasis} is past the ${consWindow.toFixed(2)}-month Construction period, ${metrics.remainingDlpMonths.toFixed(2)} of ${dlpWindow.toFixed(2)} DLP months${eotOnConstruction ? "" : eotNote} left, so only DLP days are planned.`;
+  }
+  return `Completed: ${billedBasis} covers the full ${consWindow.toFixed(2)} Construction + ${dlpWindow.toFixed(2)} DLP months. If an EOT was granted, add it under Project Periods to reopen it.`;
+}
+
+/**
+ * Splits one person's 30-day month across every site they're on. Each project contributes days only
+ * for the phase it's currently in (Construction or DLP, never both). Rows the user already confirmed
+ * keep their numbers and still count against the 30 days; full-time back-office roles get their own
+ * days independently. The rest compete for what's left in priority order: the site whose current
+ * phase ends soonest first (its balance MM is the most at risk of going unused), then the higher rate,
+ * then the bigger balance MM. Each gets the pace its balance needs (balance MM / months left x 30).
+ */
+export function allocatePersonMonth(group: PlanSourceRow[], year: number, month: number, asOf: Date) {
+  const result = new Map<string, PlanAllocation>();
+  const entries = group.map((row) => ({
+    row,
+    metrics: computeMetrics(row, asOf),
+    existing: row.inputPlans.find((p) => p.year === year && p.month === month)
+  }));
+
+  let budget = 30;
+  for (const { row, metrics, existing } of entries) {
+    if (!existing || existing.autoPlanned) continue;
+    const days = existing.plannedDaysConstruction + existing.plannedDaysDlp;
+    if (!isFullTimeDesignation(row.designation)) budget = round2(Math.max(0, budget - days));
+    result.set(row.id, {
+      plannedDaysConstruction: existing.plannedDaysConstruction,
+      plannedDaysDlp: existing.plannedDaysDlp,
+      note: `${describePhase(row, metrics)} Confirmed by you at ${days.toFixed(1)} day(s) — locked, and counted against this person's 30-day month.`,
+      priorityRank: null,
+      locked: true
+    });
+  }
+
+  const phaseDays = (metrics: AssignmentMetrics, days: number) =>
+    metrics.currentPhase === "DLP"
+      ? { plannedDaysConstruction: 0, plannedDaysDlp: round2(days) }
+      : { plannedDaysConstruction: round2(days), plannedDaysDlp: 0 };
+
+  const paceText = (metrics: AssignmentMetrics) => {
+    if (metrics.phaseRemainingMonths <= 0) return "";
+    const balance = metrics.currentPhase === "DLP" ? metrics.staffBalanceMmDlp : metrics.staffBalanceMmConstruction;
+    return ` Staff balance ${balance.toFixed(2)} MM ÷ ${metrics.phaseRemainingMonths.toFixed(2)} months left × 30 = ${metrics.suggestedDaysPerMonth.toFixed(1)} days/month needed${metrics.suggestedDaysPerMonth >= 30 ? " (capped at 30)" : ""}.`;
+  };
+
+  const open = entries.filter(({ row }) => !result.has(row.id));
+
+  for (const { row, metrics } of open.filter((e) => isFullTimeDesignation(e.row.designation))) {
+    const days = metrics.currentPhase === "COMPLETED" ? 0 : Math.min(metrics.suggestedDaysPerMonth, 30);
+    result.set(row.id, {
+      ...phaseDays(metrics, days),
+      note: `${describePhase(row, metrics)}${metrics.currentPhase === "COMPLETED" ? "" : paceText(metrics)} ${row.designation} is a full-time role on every site, so it isn't shared out of the 30 days.`,
+      priorityRank: null,
+      locked: false
+    });
+  }
+
+  const competing = open
+    .filter((e) => !isFullTimeDesignation(e.row.designation))
+    .filter((e) => e.metrics.currentPhase !== "COMPLETED" && e.metrics.suggestedDaysPerMonth > 0)
+    .sort((a, b) => {
+      if (a.metrics.phaseRemainingMonths !== b.metrics.phaseRemainingMonths) {
+        return a.metrics.phaseRemainingMonths - b.metrics.phaseRemainingMonths;
+      }
+      if (a.row.rate !== b.row.rate) return b.row.rate - a.row.rate;
+      return b.metrics.balanceMm - a.metrics.balanceMm;
+    });
+
+  const takenBy: string[] = [];
+  competing.forEach(({ row, metrics }, index) => {
+    const ideal = Math.min(metrics.suggestedDaysPerMonth, 30);
+    const allocated = round2(Math.max(0, Math.min(ideal, budget)));
+    const budgetBefore = budget;
+    budget = round2(Math.max(0, budget - allocated));
+    let priorityText = "";
+    if (competing.length > 1 || budgetBefore < 30) {
+      priorityText =
+        ` Priority ${index + 1} of ${competing.length} for this person this month ` +
+        `(sites whose current phase ends soonest go first, then higher rate — this one: ${metrics.phaseRemainingMonths.toFixed(2)} months left, rate ₹${fmtMoney(row.rate)}).`;
+    }
+    const outcome =
+      allocated >= ideal
+        ? ` → ${allocated.toFixed(1)} ${PHASE_LABEL[metrics.currentPhase]} day(s) planned.`
+        : ` → only ${allocated.toFixed(1)} of ${ideal.toFixed(1)} day(s) fit; the rest of the 30-day month already went to ${takenBy.length ? takenBy.join(", ") : "confirmed rows"}.`;
+    result.set(row.id, {
+      ...phaseDays(metrics, allocated),
+      note: `${describePhase(row, metrics)}${paceText(metrics)}${priorityText}${outcome}`,
+      priorityRank: index + 1,
+      locked: false
+    });
+    if (allocated > 0) takenBy.push(`${row.siteName} (${allocated.toFixed(1)}d)`);
+  });
+
+  for (const { row, metrics } of open) {
+    if (result.has(row.id)) continue;
+    const reason =
+      metrics.currentPhase === "COMPLETED"
+        ? ""
+        : ` No ${PHASE_LABEL[metrics.currentPhase]} balance MM left for this person here, so no days are needed.`;
+    result.set(row.id, {
+      plannedDaysConstruction: 0,
+      plannedDaysDlp: 0,
+      note: `${describePhase(row, metrics)}${reason}`,
+      priorityRank: null,
+      locked: false
+    });
+  }
+
+  return result;
+}
+
+function groupByStaff<T extends { id: string; staffName: string }>(rows: T[]) {
+  const byName = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = row.staffName.trim().toLowerCase() || row.id;
+    const list = byName.get(key) ?? [];
+    list.push(row);
+    byName.set(key, list);
+  }
+  return [...byName.values()];
 }
 
 /** Flattens the linked project's number onto the assignment — it's a display/edit convenience, not a
@@ -474,6 +670,7 @@ export const subStaffService = {
       .map(
         ({ row, metrics }, i) =>
           `${i + 1}. assignmentId=${row.id} | Project: ${row.siteName} | Designation: ${row.designation} | ` +
+          `Current Phase this month: ${metrics.currentPhase} | `+
           `Rate: ${row.rate}/month | Remaining Construction Months: ${metrics.remainingConsMonths.toFixed(2)} | ` +
           `Remaining DLP Months: ${metrics.remainingDlpMonths.toFixed(2)} | Staff Balance MM (Construction): ${metrics.staffBalanceMmConstruction.toFixed(2)} | ` +
           `Staff Balance MM (DLP): ${metrics.staffBalanceMmDlp.toFixed(2)} | Suggested Days (Construction): ${metrics.suggestedDaysConstruction.toFixed(1)} | ` +
@@ -493,8 +690,11 @@ export const subStaffService = {
       "Respond with JSON only, no prose outside the JSON, in exactly this shape:",
       '{"explanation": "short plain-language paragraph explaining the recommended split and why",',
       ' "allocations": [{"assignmentId": "...", "constructionDays": number, "dlpDays": number}, ...]}',
-      "Include one allocation entry per assignmentId given below. Use 0 for a phase that isn't relevant",
-      "to that assignment (e.g. dlpDays=0 if Remaining DLP Months is 0)."
+      "Each project is in exactly ONE phase this month (given as Current Phase): if it is CONSTRUCTION,",
+      "give only constructionDays and set dlpDays=0; if it is DLP, give only dlpDays and set",
+      "constructionDays=0; if it is COMPLETED, give 0 for both. Never split one project's days between",
+      "Construction and DLP in the same month.",
+      "Include one allocation entry per assignmentId given below."
     ].join("\n");
 
     const userPrompt = `Staff member: ${staffName}\nMonth: ${month}/${year}\n\nAssignments:\n${projectLines}`;
@@ -555,8 +755,9 @@ export const subStaffService = {
         assignmentId: row.id,
         siteName: row.siteName,
         designation: row.designation,
-        constructionDays: clamp(suggestion?.constructionDays, metrics.suggestedDaysConstruction),
-        dlpDays: clamp(suggestion?.dlpDays, metrics.suggestedDaysDlp)
+        constructionDays:
+          metrics.currentPhase === "CONSTRUCTION" ? clamp(suggestion?.constructionDays, metrics.suggestedDaysConstruction) : 0,
+        dlpDays: metrics.currentPhase === "DLP" ? clamp(suggestion?.dlpDays, metrics.suggestedDaysDlp) : 0
       };
     });
     // Drop anything the AI invented that isn't actually one of this person's assignments.
@@ -570,91 +771,29 @@ export const subStaffService = {
 
   /**
    * Auto-generates (or refreshes) this month's planned days for every active assignment, grouped by
-   * staff member so one person's days across all their sites never exceed a 30-day month. Assignments
-   * closer to their own end date, then higher-rate ones, get their full suggested days first; whatever's
-   * left of the 30-day budget goes to the rest, and anything manually edited already is left untouched.
+   * staff member so one person's days across all their sites never exceed a 30-day month — see
+   * allocatePersonMonth for the phase and priority rules. Confirmed rows are left untouched.
    */
   async generatePlan(year: number, month: number) {
     const asOf = new Date(Date.UTC(year, month - 1, 1, 12, 0, 0));
     const assignments = await subStaffRepository.list({ status: "ACTIVE" });
 
-    const byName = new Map<string, typeof assignments>();
-    for (const row of assignments) {
-      const key = row.staffName.trim().toLowerCase() || row.id;
-      const list = byName.get(key) ?? [];
-      list.push(row);
-      byName.set(key, list);
-    }
-
-    const results: Array<{ assignmentId: string; plannedDaysConstruction: number; plannedDaysDlp: number }> = [];
-
-    const splitByShare = (allocated: number, metrics: AssignmentMetrics) => {
-      // Split the allocated days between Construction/DLP in the same ratio as their suggested need.
-      // In practice only one phase is ever active for a given assignment, so this puts 100% of the
-      // days there — the split only matters for a mid-month Construction-to-DLP transition.
-      const suggestedTotal = metrics.suggestedDaysConstruction + metrics.suggestedDaysDlp;
-      const consShare = suggestedTotal > 0 ? metrics.suggestedDaysConstruction / suggestedTotal : 0;
-      const plannedDaysConstruction = round2(allocated * consShare);
-      const plannedDaysDlp = round2(allocated - plannedDaysConstruction);
-      return { plannedDaysConstruction, plannedDaysDlp };
-    };
-
-    for (const group of byName.values()) {
-      // Full-time back-office roles (Office Manager, Accountant, ...) are on every project they're
-      // assigned to for its whole duration — each gets its own full days independently, never sharing
-      // or competing for the 30-day budget the way technical experts do.
-      for (const row of group.filter((r) => isFullTimeDesignation(r.designation))) {
-        const existing = row.inputPlans.find((p) => p.year === year && p.month === month);
-        if (existing && !existing.autoPlanned) continue; // manual override — leave it alone
-        const metrics = computeMetrics(row, asOf);
-        const allocated =
-          metrics.totalRemainingMonths > 0 ? round2(Math.min(metrics.suggestedDaysPerMonth, 30)) : 0;
-        results.push({ assignmentId: row.id, ...splitByShare(allocated, metrics) });
-      }
-
-      const sharedGroup = group.filter((r) => !isFullTimeDesignation(r.designation));
-      const weighted = sharedGroup
-        .map((row) => ({ row, metrics: computeMetrics(row, asOf) }))
-        .filter((g) => g.metrics.totalRemainingMonths > 0 && g.metrics.suggestedDaysPerMonth > 0)
-        .sort((a, b) => {
-          if (a.metrics.totalRemainingMonths !== b.metrics.totalRemainingMonths) {
-            return a.metrics.totalRemainingMonths - b.metrics.totalRemainingMonths;
-          }
-          return b.row.rate - a.row.rate;
-        });
-
-      let budget = 30;
-      for (const { row, metrics } of weighted) {
-        const existing = row.inputPlans.find((p) => p.year === year && p.month === month);
-        if (existing && !existing.autoPlanned) continue; // manual override — leave it alone
-
-        const ideal = Math.min(metrics.suggestedDaysPerMonth, 30);
-        const allocated = round2(Math.max(0, Math.min(ideal, budget)));
-        budget = round2(Math.max(0, budget - allocated));
-        results.push({ assignmentId: row.id, ...splitByShare(allocated, metrics) });
-      }
-
-      // Anything in the shared group not in `weighted` (finished or no balance) gets zeroed, unless
-      // hand-edited.
-      for (const row of sharedGroup) {
-        if (weighted.some((w) => w.row.id === row.id)) continue;
-        const existing = row.inputPlans.find((p) => p.year === year && p.month === month);
-        if (existing && !existing.autoPlanned) continue;
-        results.push({ assignmentId: row.id, plannedDaysConstruction: 0, plannedDaysDlp: 0 });
+    const writes: Array<Promise<unknown>> = [];
+    for (const group of groupByStaff(assignments)) {
+      for (const [assignmentId, allocation] of allocatePersonMonth(group, year, month, asOf)) {
+        if (allocation.locked) continue;
+        writes.push(
+          subStaffRepository.upsertPlan(
+            assignmentId,
+            year,
+            month,
+            { plannedDaysConstruction: allocation.plannedDaysConstruction, plannedDaysDlp: allocation.plannedDaysDlp },
+            true
+          )
+        );
       }
     }
-
-    await Promise.all(
-      results.map((r) =>
-        subStaffRepository.upsertPlan(
-          r.assignmentId,
-          year,
-          month,
-          { plannedDaysConstruction: r.plannedDaysConstruction, plannedDaysDlp: r.plannedDaysDlp },
-          true
-        )
-      )
-    );
+    await Promise.all(writes);
     return this.getPlanGrid(year, month);
   },
 
@@ -811,19 +950,176 @@ export const subStaffService = {
     return serializeAssignment(updated);
   },
 
-  /** Planning view: every active assignment with its (possibly not-yet-generated) plan for the month. */
+  /** Planning view: every active assignment with its (possibly not-yet-generated) plan for the month,
+   * plus the recommended split and a plain-language explanation of how it was worked out. */
   async getPlanGrid(year: number, month: number) {
     const asOf = new Date(Date.UTC(year, month - 1, 1, 12, 0, 0));
     const assignments = await subStaffRepository.list({ status: "ACTIVE" });
+    const allocations = new Map<string, PlanAllocation>();
+    for (const group of groupByStaff(assignments)) {
+      for (const [id, allocation] of allocatePersonMonth(group, year, month, asOf)) allocations.set(id, allocation);
+    }
     return assignments.map((row) => {
       const plan = row.inputPlans.find((p) => p.year === year && p.month === month);
+      const allocation = allocations.get(row.id);
       return {
         assignment: serializeAssignment(row),
         metrics: computeMetrics(row, asOf),
         plannedDaysConstruction: plan?.plannedDaysConstruction ?? 0,
         plannedDaysDlp: plan?.plannedDaysDlp ?? 0,
-        autoPlanned: plan?.autoPlanned ?? true
+        autoPlanned: plan?.autoPlanned ?? true,
+        recommendedDaysConstruction: allocation?.plannedDaysConstruction ?? 0,
+        recommendedDaysDlp: allocation?.plannedDaysDlp ?? 0,
+        planNote: allocation?.note ?? "",
+        priorityRank: allocation?.priorityRank ?? null
       };
     });
+  },
+
+  /**
+   * One row per project/site with its contract period and current phase (Construction / DLP /
+   * Completed) — so period corrections like a newly granted EOT can be made once per project instead of
+   * opening every staff record on it. Period values come from the most common value across the
+   * project's records; `mixed` flags fields where its records disagree.
+   */
+  async listProjectPeriods() {
+    const rows = await subStaffRepository.list({});
+    const bySite = new Map<string, typeof rows>();
+    for (const row of rows) {
+      const key = row.siteName.trim().toLowerCase();
+      if (!key) continue;
+      const list = bySite.get(key) ?? [];
+      list.push(row);
+      bySite.set(key, list);
+    }
+
+    const mostCommon = <T>(values: T[], keyOf: (v: T) => string) => {
+      const counts = new Map<string, { value: T; count: number }>();
+      for (const v of values) {
+        const k = keyOf(v);
+        const entry = counts.get(k) ?? { value: v, count: 0 };
+        entry.count += 1;
+        counts.set(k, entry);
+      }
+      const sorted = [...counts.values()].sort((a, b) => b.count - a.count);
+      return { value: sorted[0].value, mixed: counts.size > 1 };
+    };
+    const dateKey = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
+
+    const asOf = new Date();
+    return [...bySite.values()]
+      .map((list) => {
+        const cons = mostCommon(list.map((r) => r.constructionPeriodMonths), String);
+        const dlp = mostCommon(list.map((r) => r.dlpMonths), String);
+        const eot = mostCommon(list.map((r) => r.eotMonths), String);
+        const eotAppliesTo = mostCommon(list.map((r) => r.eotAppliesTo), String);
+        const start = mostCommon(list.map((r) => r.startDate), dateKey);
+        const lastBilled = mostCommon(list.map((r) => r.lastBilledDate), dateKey);
+        const end = mostCommon(list.map((r) => r.endDate), dateKey);
+        const representative = {
+          ...list[0],
+          constructionPeriodMonths: cons.value,
+          dlpMonths: dlp.value,
+          eotMonths: eot.value,
+          eotAppliesTo: eotAppliesTo.value,
+          startDate: start.value,
+          lastBilledDate: lastBilled.value,
+          endDate: end.value
+        };
+        const metrics = computeMetrics(representative, asOf);
+        return {
+          siteName: list[0].siteName,
+          projectId: list[0].projectId,
+          projectNumber: list[0].project?.projectNumber ?? null,
+          clientCategory: list[0].clientCategory,
+          staffCount: list.length,
+          activeStaffCount: list.filter((r) => r.status === "ACTIVE").length,
+          constructionPeriodMonths: cons.value,
+          dlpMonths: dlp.value,
+          eotMonths: eot.value,
+          eotAppliesTo: eotAppliesTo.value,
+          startDate: start.value,
+          lastBilledDate: lastBilled.value,
+          endDate: end.value,
+          mixed: {
+            constructionPeriodMonths: cons.mixed,
+            dlpMonths: dlp.mixed,
+            eotMonths: eot.mixed,
+            eotAppliesTo: eotAppliesTo.mixed,
+            startDate: start.mixed,
+            lastBilledDate: lastBilled.mixed
+          },
+          currentPhase: metrics.currentPhase,
+          billedMonthsTotal: metrics.billedMonthsTotal,
+          remainingConsMonths: metrics.remainingConsMonths,
+          remainingDlpMonths: metrics.remainingDlpMonths
+        };
+      })
+      .sort((a, b) => a.siteName.localeCompare(b.siteName));
+  },
+
+  /**
+   * Applies project-level period fields (Construction/DLP/EOT months, EOT window, Start / Last Billed
+   * Date) to every staff record on one site at once. Only the fields sent are changed. Each record's
+   * Total Period and End Date are re-derived the same way the single-record form does. If `mmEot` is
+   * given, it's set on every record and its Total MM recomputed — for EOTs that also grant each staff
+   * member extra man-months.
+   */
+  async updateProjectPeriod(
+    siteName: string,
+    fields: {
+      constructionPeriodMonths?: number;
+      dlpMonths?: number;
+      eotMonths?: number;
+      eotAppliesTo?: SubStaffEotAppliesTo;
+      startDate?: string | null;
+      lastBilledDate?: string | null;
+      mmEot?: number;
+    }
+  ) {
+    const target = siteName.trim().toLowerCase();
+    if (!target) throw badRequest("Project name is required");
+    const rows = (await subStaffRepository.list({ siteName: siteName.trim() })).filter(
+      (r) => r.siteName.trim().toLowerCase() === target
+    );
+    if (rows.length === 0) throw notFound("No staff records found for this project");
+
+    const startDate = parseDateField(fields.startDate);
+    const lastBilledDate = parseDateField(fields.lastBilledDate);
+
+    await subStaffRepository.updateManyIndividually(
+      rows.map((row) => {
+        const cons = fields.constructionPeriodMonths ?? row.constructionPeriodMonths;
+        const dlp = fields.dlpMonths ?? row.dlpMonths;
+        const eot = fields.eotMonths ?? row.eotMonths;
+        const totalPeriodMonths = round2(cons + dlp + eot);
+        const effectiveStart = startDate === undefined ? row.startDate : startDate;
+        const periodChanged =
+          fields.constructionPeriodMonths !== undefined ||
+          fields.dlpMonths !== undefined ||
+          fields.eotMonths !== undefined ||
+          startDate !== undefined;
+        const data: Prisma.SubStaffAssignmentUncheckedUpdateInput = {
+          constructionPeriodMonths: round2(cons),
+          dlpMonths: round2(dlp),
+          eotMonths: round2(eot),
+          totalPeriodMonths
+        };
+        if (fields.eotAppliesTo) data.eotAppliesTo = fields.eotAppliesTo;
+        if (startDate !== undefined) data.startDate = startDate;
+        if (lastBilledDate !== undefined) data.lastBilledDate = lastBilledDate;
+        if (periodChanged) {
+          const computedEnd = defaultEndDate(effectiveStart, totalPeriodMonths);
+          if (computedEnd) data.endDate = computedEnd;
+        }
+        if (fields.mmEot !== undefined) {
+          const mmEot = round2(fields.mmEot);
+          data.mmEot = mmEot;
+          data.totalMm = round2((row.mmConstruction || 0) + (row.mmDlp || 0) + mmEot);
+        }
+        return { id: row.id, data };
+      })
+    );
+    return { updatedCount: rows.length };
   }
 };

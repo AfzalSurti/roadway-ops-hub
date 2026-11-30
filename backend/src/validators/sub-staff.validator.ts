@@ -70,3 +70,14 @@ export const bulkRenameDesignationSchema = z.object({
   fromDesignation: z.string().trim().min(1),
   toDesignation: z.string().trim().min(1)
 });
+
+export const updateProjectPeriodSchema = z.object({
+  siteName: z.string().trim().min(1).max(200),
+  constructionPeriodMonths: z.coerce.number().min(0).max(600).optional(),
+  dlpMonths: z.coerce.number().min(0).max(600).optional(),
+  eotMonths: z.coerce.number().min(0).max(600).optional(),
+  eotAppliesTo: eotAppliesTo.optional(),
+  startDate: z.string().trim().max(40).nullable().optional(),
+  lastBilledDate: z.string().trim().max(40).nullable().optional(),
+  mmEot: z.coerce.number().min(0).max(600).optional()
+});

@@ -43,6 +43,8 @@ function formatDate(value: string | null) {
   return date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 }
 
+const PHASE_LABEL: Record<string, string> = { CONSTRUCTION: "Construction", DLP: "DLP", COMPLETED: "Completed" };
+
 function sanitizeFilePart(value: string) {
   return value.trim().replace(/[^\w-]+/g, "_").replace(/_+/g, "_") || "report";
 }
@@ -156,10 +158,11 @@ export function downloadSiteMonthlyPlanReport(
   drawSummaryStrip(doc, `${rows.length} staff designation record(s)   |   Total planned days: ${totalDays.toFixed(1)}`);
   autoTable(doc, {
     startY: 40,
-    head: [["Staff Name", "Designation", "Construction Days", "DLP Days", "Total Days", "Confirmed"]],
+    head: [["Staff Name", "Designation", "Phase", "Construction Days", "DLP Days", "Total Days", "Confirmed"]],
     body: rows.map((row) => [
       row.assignment.staffName,
       row.assignment.designation || "-",
+      PHASE_LABEL[row.metrics.currentPhase] ?? "-",
       row.plannedDaysConstruction.toFixed(1),
       row.plannedDaysDlp.toFixed(1),
       (row.plannedDaysConstruction + row.plannedDaysDlp).toFixed(1),

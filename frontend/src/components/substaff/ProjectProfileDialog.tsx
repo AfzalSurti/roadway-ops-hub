@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "@/lib/api";
-import type { SubStaffAssignment } from "@/lib/domain";
+import type { SubStaffAssignment, SubStaffProjectPeriod } from "@/lib/domain";
 import {
   Dialog,
   DialogContent,
@@ -15,11 +15,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChartContainer } from "@/components/ui/chart";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Download, Loader2, UserCog } from "lucide-react";
+import { CalendarClock, Download, Loader2, UserCog } from "lucide-react";
 import { downloadProjectStaffReport } from "@/lib/sub-staff-pdf";
 import { buildMonthlyBreakdown, type MonthlyBreakdownMonth } from "@/lib/sub-staff-timeline";
 import { ReplaceStaffDialog } from "@/components/substaff/ReplaceStaffDialog";
 import { SubStaffPlanTable } from "@/components/substaff/SubStaffPlanTable";
+import { ProjectPeriodDialog } from "@/components/substaff/ProjectPeriodDialog";
 import type { ProjectOption } from "@/components/substaff/SubStaffFormFields";
 
 const MONTH_NAMES = [
@@ -81,6 +82,7 @@ export function ProjectProfileDialog({
 }) {
   const queryClient = useQueryClient();
   const [replacingAssignment, setReplacingAssignment] = useState<SubStaffAssignment | null>(null);
+  const [editingPeriod, setEditingPeriod] = useState<SubStaffProjectPeriod | null>(null);
   const now = new Date();
   const [planYear, setPlanYear] = useState(now.getFullYear());
   const [planMonth, setPlanMonth] = useState(now.getMonth() + 1);
@@ -97,6 +99,15 @@ export function ProjectProfileDialog({
     queryFn: () => api.getSubStaffPlan(planYear, planMonth),
     enabled: Boolean(projectName)
   });
+
+  const { data: projectPeriods = [] } = useQuery({
+    queryKey: ["sub-staff-project-periods"],
+    queryFn: () => api.getSubStaffProjectPeriods(),
+    enabled: Boolean(projectName)
+  });
+  const thisProjectPeriod = projectPeriods.find(
+    (p) => p.siteName.trim().toLowerCase() === projectName?.trim().toLowerCase()
+  );
 
   const setPlanDayMutation = useMutation({
     mutationFn: ({ assignmentId, field, value }: { assignmentId: string; field: "construction" | "dlp"; value: number }) =>
@@ -365,7 +376,16 @@ export function ProjectProfileDialog({
             </div>
           </div>
         )}
-        <DialogFooter>
+        <DialogFooter className="gap-2">
+          <Button
+            variant="outline"
+            className="gap-1.5"
+            disabled={!thisProjectPeriod}
+            onClick={() => thisProjectPeriod && setEditingPeriod(thisProjectPeriod)}
+          >
+            <CalendarClock className="h-4 w-4" />
+            Edit Project Period / EOT
+          </Button>
           <Button
             variant="outline"
             className="gap-1.5"
@@ -378,6 +398,7 @@ export function ProjectProfileDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <ProjectPeriodDialog period={editingPeriod} onClose={() => setEditingPeriod(null)} />
     <ReplaceStaffDialog
       assignment={replacingAssignment}
       onClose={() => setReplacingAssignment(null)}

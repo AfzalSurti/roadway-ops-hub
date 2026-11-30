@@ -12,6 +12,7 @@ import {
   confirmPlanDaySchema,
   generatePlanSchema,
   setPlanDaySchema,
+  updateProjectPeriodSchema,
   upsertSubStaffAssignmentSchema
 } from "../validators/sub-staff.validator.js";
 
@@ -33,6 +34,12 @@ subStaffRouter.post(
   "/clashes/solution",
   validate(clashSolutionSchema),
   asyncHandler(subStaffController.getClashSolution)
+);
+subStaffRouter.get("/project-periods", asyncHandler(subStaffController.listProjectPeriods));
+subStaffRouter.patch(
+  "/project-periods",
+  validate(updateProjectPeriodSchema),
+  asyncHandler(subStaffController.updateProjectPeriod)
 );
 subStaffRouter.get("/plan", asyncHandler(subStaffController.getPlanGrid));
 subStaffRouter.post("/plan/generate", validate(generatePlanSchema), asyncHandler(subStaffController.generatePlan));

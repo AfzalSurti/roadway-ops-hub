@@ -58,6 +58,8 @@ import type {
   SubStaffClashReport,
   SubStaffClashSolution,
   SubStaffPlanRow,
+  SubStaffProjectPeriod,
+  SubStaffProjectPeriodUpdate,
   SubStaffReassignProjectResult,
   SubStaffRenameDesignationResult,
   SubStaffReassignmentSuggestions,
@@ -1559,6 +1561,17 @@ export const api = {
     return request<SubStaffClashSolution>("/sub-staff/clashes/solution", {
       method: "POST",
       body: JSON.stringify({ staffName, year, month })
+    });
+  },
+
+  getSubStaffProjectPeriods() {
+    return request<SubStaffProjectPeriod[]>("/sub-staff/project-periods");
+  },
+
+  updateSubStaffProjectPeriod(payload: SubStaffProjectPeriodUpdate) {
+    return request<{ updatedCount: number }>("/sub-staff/project-periods", {
+      method: "PATCH",
+      body: JSON.stringify(payload)
     });
   },
 

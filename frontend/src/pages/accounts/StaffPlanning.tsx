@@ -31,6 +31,7 @@ import { ProjectProfileDialog } from "@/components/substaff/ProjectProfileDialog
 import { ClashSolutionDialog } from "@/components/substaff/ClashSolutionDialog";
 import { ReassignmentSuggestionsDialog } from "@/components/substaff/ReassignmentSuggestionsDialog";
 import { DataCleanupDialog } from "@/components/substaff/DataCleanupDialog";
+import { ProjectPeriodsPanel } from "@/components/substaff/ProjectPeriodsPanel";
 import { downloadSubStaffImportTemplate } from "@/lib/sub-staff-import";
 import { downloadSiteMonthlyPlanReport } from "@/lib/sub-staff-pdf";
 import { AlertTriangle, Download, FileUp, Loader2, Plus, RefreshCw, Sparkles, Trash2, Users } from "lucide-react";
@@ -271,9 +272,10 @@ export default function StaffPlanning() {
       ) : null}
 
       <Tabs defaultValue="data-entry">
-        <TabsList className="grid w-full max-w-md grid-cols-2">
+        <TabsList className="grid w-full max-w-xl grid-cols-3">
           <TabsTrigger value="data-entry">Data Entry</TabsTrigger>
           <TabsTrigger value="planning">Planning</TabsTrigger>
+          <TabsTrigger value="project-periods">Project Periods</TabsTrigger>
         </TabsList>
 
         <TabsContent value="data-entry" className="space-y-4 pt-4">
@@ -508,8 +510,10 @@ export default function StaffPlanning() {
               allLabel="All projects"
             />
             <p className="text-xs text-muted-foreground">
-              Auto-fills each person's days per site from balance MM, remaining time and rate — edits you
-              make stick and won't be overwritten by a refresh.
+              Each site is planned for only the phase it's in this month (Construction or DLP, from Start Date to
+              Last Billed Date), then each person's 30 days are split across their sites — soonest-ending first,
+              then higher rate. Click "How was this split?" on any row for the working. Confirmed rows are never
+              overwritten by a refresh.
             </p>
           </div>
 
@@ -589,6 +593,10 @@ export default function StaffPlanning() {
               </div>
             )}
           </div>
+        </TabsContent>
+
+        <TabsContent value="project-periods" className="pt-4">
+          <ProjectPeriodsPanel onOpenProject={setProfileProjectName} />
         </TabsContent>
       </Tabs>
 

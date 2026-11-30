@@ -106,6 +106,17 @@ export const subStaffController = {
     return sendSuccess(res, result);
   },
 
+  async listProjectPeriods(_req: Request, res: Response) {
+    const result = await subStaffService.listProjectPeriods();
+    return sendSuccess(res, result);
+  },
+
+  async updateProjectPeriod(req: Request, res: Response) {
+    const { siteName, ...fields } = req.body;
+    const result = await subStaffService.updateProjectPeriod(siteName, fields);
+    return sendSuccess(res, result);
+  },
+
   async fillOpenSlot(req: Request, res: Response) {
     const result = await subStaffService.fillOpenSlot(req.params.id, req.body.staffName);
     return sendSuccess(res, result);
