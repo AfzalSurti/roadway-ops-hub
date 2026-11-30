@@ -1268,3 +1268,19 @@ model SubStaffInputPlan {
   @@unique([assignmentId, year, month])
   @@index([year, month])
 }
+
+/// Saved AI results for Staff Planning (clash solutions per person per month, open-position
+/// recommendations per completed assignment) — reused until the user explicitly regenerates, so the
+/// same question never costs a second AI call. `fingerprint` captures the inputs the AI saw, so the UI
+/// can flag a saved answer as out of date when the underlying data has changed since.
+model SubStaffAiCache {
+  id          String   @id @default(cuid())
+  kind        String
+  cacheKey    String
+  fingerprint String   @default("")
+  payload     Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([kind, cacheKey])
+}

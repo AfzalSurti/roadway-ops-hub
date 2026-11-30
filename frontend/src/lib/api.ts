@@ -1557,10 +1557,30 @@ export const api = {
     return request<SubStaffClashReport>("/sub-staff/clashes");
   },
 
-  getSubStaffClashSolution(staffName: string, year: number, month: number) {
+  /** Asks the AI only when there's no saved answer yet, or when `regenerate` is true. */
+  getSubStaffClashSolution(staffName: string, year: number, month: number, regenerate = false) {
     return request<SubStaffClashSolution>("/sub-staff/clashes/solution", {
       method: "POST",
-      body: JSON.stringify({ staffName, year, month })
+      body: JSON.stringify({ staffName, year, month, regenerate })
+    });
+  },
+
+  /** The saved AI clash solution for this person/month, if any — never calls the AI. */
+  getSavedSubStaffClashSolution(staffName: string, year: number, month: number) {
+    const params = new URLSearchParams({ staffName, year: String(year), month: String(month) });
+    return request<{ saved: SubStaffClashSolution | null }>(`/sub-staff/clashes/solution?${params.toString()}`);
+  },
+
+  applySubStaffClashSolution(payload: {
+    staffName: string;
+    year: number;
+    month: number;
+    explanation: string;
+    allocations: SubStaffClashSolution["allocations"];
+  }) {
+    return request<{ appliedCount: number }>("/sub-staff/clashes/solution/apply", {
+      method: "POST",
+      body: JSON.stringify(payload)
     });
   },
 
@@ -1614,8 +1634,10 @@ export const api = {
     });
   },
 
-  getSubStaffReassignmentSuggestions(assignmentId: string) {
-    return request<SubStaffReassignmentSuggestions>(`/sub-staff/${assignmentId}/reassignment-suggestions`);
+  getSubStaffReassignmentSuggestions(assignmentId: string, regenerate = false) {
+    return request<SubStaffReassignmentSuggestions>(
+      `/sub-staff/${assignmentId}/reassignment-suggestions${regenerate ? "?regenerate=1" : ""}`
+    );
   },
 
   fillSubStaffOpenSlot(openSlotAssignmentId: string, staffName: string) {

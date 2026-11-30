@@ -8,6 +8,7 @@ import {
   bulkImportSubStaffAssignmentsSchema,
   bulkReassignProjectSchema,
   bulkRenameDesignationSchema,
+  applyClashSolutionSchema,
   clashSolutionSchema,
   confirmPlanDaySchema,
   generatePlanSchema,
@@ -30,6 +31,12 @@ subStaffRouter.post(
 );
 subStaffRouter.get("/options", asyncHandler(subStaffController.getOptions));
 subStaffRouter.get("/clashes", asyncHandler(subStaffController.getClashReport));
+subStaffRouter.get("/clashes/solution", asyncHandler(subStaffController.getSavedClashSolution));
+subStaffRouter.post(
+  "/clashes/solution/apply",
+  validate(applyClashSolutionSchema),
+  asyncHandler(subStaffController.applyClashSolution)
+);
 subStaffRouter.post(
   "/clashes/solution",
   validate(clashSolutionSchema),

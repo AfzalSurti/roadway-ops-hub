@@ -51,7 +51,26 @@ export const generatePlanSchema = z.object({
 export const clashSolutionSchema = z.object({
   staffName: z.string().trim().min(1),
   year: z.coerce.number().int().min(2000).max(2100),
-  month: z.coerce.number().int().min(1).max(12)
+  month: z.coerce.number().int().min(1).max(12),
+  regenerate: z.boolean().optional()
+});
+
+export const applyClashSolutionSchema = z.object({
+  staffName: z.string().trim().min(1),
+  year: z.coerce.number().int().min(2000).max(2100),
+  month: z.coerce.number().int().min(1).max(12),
+  explanation: z.string().max(5000).default(""),
+  allocations: z
+    .array(
+      z.object({
+        assignmentId: z.string().min(1),
+        siteName: z.string().default(""),
+        designation: z.string().default(""),
+        constructionDays: z.coerce.number().min(0).max(31),
+        dlpDays: z.coerce.number().min(0).max(31)
+      })
+    )
+    .min(1)
 });
 
 export const confirmPlanDaySchema = z.object({

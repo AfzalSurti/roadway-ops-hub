@@ -50,7 +50,27 @@ export const subStaffController = {
   },
 
   async getClashSolution(req: Request, res: Response) {
-    const result = await subStaffService.getClashSolution(req.body.staffName, req.body.year, req.body.month);
+    const result = await subStaffService.getClashSolution(
+      req.body.staffName,
+      req.body.year,
+      req.body.month,
+      Boolean(req.body.regenerate)
+    );
+    return sendSuccess(res, result);
+  },
+
+  async getSavedClashSolution(req: Request, res: Response) {
+    const result = await subStaffService.getSavedClashSolution(
+      String(req.query.staffName ?? ""),
+      Number(req.query.year),
+      Number(req.query.month)
+    );
+    return sendSuccess(res, result);
+  },
+
+  async applyClashSolution(req: Request, res: Response) {
+    const { staffName, year, month, explanation, allocations } = req.body;
+    const result = await subStaffService.applyClashSolution(staffName, year, month, explanation, allocations);
     return sendSuccess(res, result);
   },
 
@@ -102,7 +122,7 @@ export const subStaffController = {
   },
 
   async getReassignmentSuggestions(req: Request, res: Response) {
-    const result = await subStaffService.getReassignmentSuggestions(req.params.id);
+    const result = await subStaffService.getReassignmentSuggestions(req.params.id, req.query.regenerate === "1");
     return sendSuccess(res, result);
   },
 

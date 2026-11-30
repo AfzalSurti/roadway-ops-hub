@@ -780,6 +780,14 @@ export type SubStaffClashSolution = {
     constructionDays: number;
     dlpDays: number;
   }>;
+  /** True once the user has applied (possibly hand-edited) this solution to the plan. */
+  edited: boolean;
+  /** When this solution was generated / last applied — it's saved and reused, not re-asked each time. */
+  savedAt: string;
+  /** The person's assignments or balances changed since this was generated — consider regenerating. */
+  stale: boolean;
+  /** Returned from the saved copy, with no new AI call. */
+  fromCache?: boolean;
 };
 
 export type SubStaffPlanRow = {
@@ -850,6 +858,8 @@ export type SubStaffReassignmentSuggestions = {
     remainingDlpMonths: number;
   }>;
   recommendation: string;
+  /** When the AI recommendation was generated — it's saved and reused while the open slots are unchanged. */
+  recommendationSavedAt: string | null;
 };
 
 export type FinancialProjectBillStatusRow = {

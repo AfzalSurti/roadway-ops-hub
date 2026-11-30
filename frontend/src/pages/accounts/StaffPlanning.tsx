@@ -691,7 +691,12 @@ export default function StaffPlanning() {
         staffNameOptions={options?.staffNames ?? []}
         projectOptions={projectOptions}
       />
-      <ClashSolutionDialog staffName={solutionStaffName} onClose={() => setSolutionStaffName(null)} />
+      <ClashSolutionDialog
+        staffName={solutionStaffName}
+        onClose={() => setSolutionStaffName(null)}
+        initialYear={planYear}
+        initialMonth={planMonth}
+      />
       <ReassignmentSuggestionsDialog
         assignmentId={reassignmentAssignmentId}
         onClose={() => setReassignmentAssignmentId(null)}

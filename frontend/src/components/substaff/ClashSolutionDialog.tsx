@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { SubStaffClashSolution } from "@/lib/domain";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Loader2, Sparkles } from "lucide-react";
+import { AlertTriangle, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 const MONTH_NAMES = [
@@ -17,46 +17,73 @@ const MONTH_NAMES = [
 type EditableAllocation = SubStaffClashSolution["allocations"][number];
 
 /**
- * On-demand AI suggestion for one staff member's clash (shown only when they're on 2+ projects that
- * genuinely compete for their time). Never calls the AI automatically — only when "Get AI Suggestion"
- * is clicked, since each call spends real OpenRouter tokens. The result is fully editable before
- * applying: both the written rationale and the day numbers themselves.
+ * AI suggestion for one staff member's clash (2+ projects competing for their time). Every answer is
+ * saved per person per month on the server: reopening this popup, switching back to a month, or
+ * refreshing the page shows the saved answer with no new AI call. The AI is only asked again when
+ * "Regenerate" is clicked. The result is fully editable before applying, and what's applied is saved
+ * as that month's solution.
  */
-export function ClashSolutionDialog({ staffName, onClose }: { staffName: string | null; onClose: () => void }) {
+export function ClashSolutionDialog({
+  staffName,
+  onClose,
+  initialYear,
+  initialMonth
+}: {
+  staffName: string | null;
+  onClose: () => void;
+  /** The month being planned on the page — the popup opens on it instead of always "today". */
+  initialYear?: number;
+  initialMonth?: number;
+}) {
   const queryClient = useQueryClient();
   const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [year, setYear] = useState(initialYear ?? now.getFullYear());
+  const [month, setMonth] = useState(initialMonth ?? now.getMonth() + 1);
   const [explanation, setExplanation] = useState("");
   const [allocations, setAllocations] = useState<EditableAllocation[]>([]);
   const yearOptions = Array.from({ length: 6 }, (_, i) => now.getFullYear() - 1 + i);
 
+  // Open on the month being planned each time the popup opens.
   useEffect(() => {
-    if (!staffName) {
-      setExplanation("");
-      setAllocations([]);
+    if (staffName) {
+      if (initialYear) setYear(initialYear);
+      if (initialMonth) setMonth(initialMonth);
     }
-  }, [staffName]);
+  }, [staffName, initialYear, initialMonth]);
+
+  const savedKey = ["sub-staff-clash-solution", staffName, year, month] as const;
+  const { data: savedData, isLoading: loadingSaved } = useQuery({
+    queryKey: savedKey,
+    queryFn: () => api.getSavedSubStaffClashSolution(staffName ?? "", year, month),
+    enabled: Boolean(staffName),
+    // Reading the saved copy is free, but there's no need to refetch it on every tab refocus either.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false
+  });
+  const saved = savedData?.saved ?? null;
+
+  // Load the saved answer (or clear the form) whenever the person or month changes.
+  useEffect(() => {
+    setExplanation(saved?.explanation ?? "");
+    setAllocations(saved?.allocations ?? []);
+  }, [saved]);
 
   const solutionMutation = useMutation({
-    mutationFn: () => api.getSubStaffClashSolution(staffName ?? "", year, month),
+    mutationFn: () => api.getSubStaffClashSolution(staffName ?? "", year, month, Boolean(saved)),
     onSuccess: (result) => {
-      setExplanation(result.explanation);
-      setAllocations(result.allocations);
+      queryClient.setQueryData(savedKey, { saved: result });
+      toast.success(result.fromCache ? "Loaded the saved AI answer" : "New AI suggestion saved for this month");
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Could not get an AI suggestion")
   });
 
   const applyMutation = useMutation({
-    mutationFn: async () => {
-      for (const a of allocations) {
-        await api.setSubStaffPlanDay(a.assignmentId, year, month, "construction", a.constructionDays);
-        await api.setSubStaffPlanDay(a.assignmentId, year, month, "dlp", a.dlpDays);
-      }
-    },
+    mutationFn: () =>
+      api.applySubStaffClashSolution({ staffName: staffName ?? "", year, month, explanation, allocations }),
     onSuccess: async () => {
-      toast.success("Applied — planned days updated for this month");
+      toast.success("Applied — planned days updated and confirmed for this month");
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["sub-staff-clash-solution", staffName, year, month] }),
         queryClient.invalidateQueries({ queryKey: ["sub-staff-plan", year, month] }),
         queryClient.invalidateQueries({ queryKey: ["sub-staff-project-profile"] }),
         queryClient.invalidateQueries({ queryKey: ["sub-staff-profile"] })
@@ -81,9 +108,9 @@ export function ClashSolutionDialog({ staffName, onClose }: { staffName: string 
             AI suggestion for {staffName}
           </DialogTitle>
           <DialogDescription>
-            Proposes how to split this person's days across their competing projects for one month,
-            factoring in each project's remaining time and rate. Nothing is called automatically — click
-            below when you want a suggestion, then review, edit and apply it.
+            Proposes how to split this person's days across their competing projects for one month. Each answer
+            is saved for that month and shown again next time at no extra AI cost — the AI is only asked again
+            when you click Regenerate.
           </DialogDescription>
         </DialogHeader>
 
@@ -116,13 +143,18 @@ export function ClashSolutionDialog({ staffName, onClose }: { staffName: string 
             <Button
               type="button"
               size="sm"
+              variant={saved ? "outline" : "default"}
               className="gap-1.5"
-              disabled={solutionMutation.isPending}
+              disabled={solutionMutation.isPending || loadingSaved}
               onClick={() => solutionMutation.mutate()}
             >
               {solutionMutation.isPending ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" /> Asking AI…
+                </>
+              ) : saved ? (
+                <>
+                  <Sparkles className="h-4 w-4" /> Regenerate (uses AI)
                 </>
               ) : (
                 <>
@@ -131,6 +163,28 @@ export function ClashSolutionDialog({ staffName, onClose }: { staffName: string 
               )}
             </Button>
           </div>
+
+          {loadingSaved ? (
+            <p className="text-xs text-muted-foreground inline-flex items-center gap-2">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking for a saved answer…
+            </p>
+          ) : saved ? (
+            <div className="space-y-1.5">
+              <p className="text-xs text-muted-foreground">
+                {saved.edited ? "Your applied version" : "Saved AI answer"} from{" "}
+                {new Date(saved.savedAt).toLocaleString("en-IN")} — reused, no new AI cost.
+              </p>
+              {saved.stale ? (
+                <p className="text-xs text-amber-700 dark:text-amber-400 inline-flex items-start gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                  This person's projects, balances or periods have changed since this was saved — Regenerate if you
+                  want the AI to take the new numbers into account.
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">No saved suggestion for this month yet.</p>
+          )}
 
           {allocations.length > 0 ? (
             <>
@@ -194,6 +248,9 @@ export function ClashSolutionDialog({ staffName, onClose }: { staffName: string 
                   </tbody>
                 </table>
               </div>
+              <p className="text-[11px] text-muted-foreground">
+                Days are only kept for each project's current phase (Construction or DLP) when applied.
+              </p>
             </>
           ) : null}
         </div>
@@ -204,7 +261,8 @@ export function ClashSolutionDialog({ staffName, onClose }: { staffName: string 
           </Button>
           <Button
             type="button"
-            disabled={allocations.length === 0 || applyMutation.isPending}
+            disabled={allocations.length === 0 || totalDays > 30 || applyMutation.isPending}
+            title={totalDays > 30 ? "Total is over 30 days — reduce it before applying" : undefined}
             onClick={() => applyMutation.mutate()}
           >
             {applyMutation.isPending ? (

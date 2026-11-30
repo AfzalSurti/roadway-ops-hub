@@ -114,6 +114,42 @@ export const subStaffRepository = {
     });
   },
 
+  getAiCache(kind: string, cacheKey: string) {
+    return prisma.subStaffAiCache.findUnique({ where: { kind_cacheKey: { kind, cacheKey } } });
+  },
+
+  saveAiCache(kind: string, cacheKey: string, fingerprint: string, payload: Prisma.InputJsonValue) {
+    return prisma.subStaffAiCache.upsert({
+      where: { kind_cacheKey: { kind, cacheKey } },
+      create: { kind, cacheKey, fingerprint, payload },
+      update: { fingerprint, payload }
+    });
+  },
+
+  /** Saves several months' planned days at once (both phases per row), marked as manual/confirmed. */
+  setPlansBulk(
+    year: number,
+    month: number,
+    rows: Array<{ assignmentId: string; plannedDaysConstruction: number; plannedDaysDlp: number }>
+  ) {
+    return prisma.$transaction(
+      rows.map((r) =>
+        prisma.subStaffInputPlan.upsert({
+          where: { assignmentId_year_month: { assignmentId: r.assignmentId, year, month } },
+          create: {
+            assignmentId: r.assignmentId,
+            year,
+            month,
+            plannedDaysConstruction: r.plannedDaysConstruction,
+            plannedDaysDlp: r.plannedDaysDlp,
+            autoPlanned: false
+          },
+          update: { plannedDaysConstruction: r.plannedDaysConstruction, plannedDaysDlp: r.plannedDaysDlp, autoPlanned: false }
+        })
+      )
+    );
+  },
+
   /** Several per-record updates (each with its own derived values) applied atomically. */
   updateManyIndividually(updates: Array<{ id: string; data: Prisma.SubStaffAssignmentUncheckedUpdateInput }>) {
     return prisma.$transaction(

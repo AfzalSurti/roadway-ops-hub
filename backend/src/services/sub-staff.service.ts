@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { subStaffRepository } from "../repositories/sub-staff.repository.js";
 import { projectRepository } from "../repositories/project.repository.js";
 import { projectService } from "./project.service.js";
@@ -642,29 +643,127 @@ export const subStaffService = {
     return { clashCount: clashes.length, clashes };
   },
 
-  /**
-   * AI-assisted resolution for one staff member's clash: hands the model each clashing assignment's
-   * real numbers (rate, remaining Construction/DLP months, balance MM, computed Suggested Days) for a
-   * specific month, and asks for a plain-language rationale plus a concrete day split — prioritizing
-   * whichever project ends soonest and is worth more, the same factors the plain formula uses, but with
-   * room for judgment calls the formula can't make. Called on demand only (never automatically) since
-   * each call spends real OpenRouter tokens.
-   */
-  async getClashSolution(staffName: string, year: number, month: number) {
-    if (!env.OPENROUTER_API_KEY) {
-      throw badRequest("AI clash resolution isn't configured — set OPENROUTER_API_KEY on the server.");
-    }
-
+  /** The competing assignments for one person in one month, plus a fingerprint of every number the
+   * AI sees — so a saved answer can be flagged out of date once any of them changes. */
+  async _clashInputs(staffName: string, year: number, month: number) {
     const asOf = new Date(Date.UTC(year, month - 1, 1, 12, 0, 0));
     const normalized = staffName.trim().toLowerCase();
     const assignments = (await subStaffRepository.list({ status: "ACTIVE" })).filter(
       (row) => row.staffName.trim().toLowerCase() === normalized && !isFullTimeDesignation(row.designation)
     );
-    if (assignments.length < 2) {
+    const entries = assignments.map((row) => ({ row, metrics: computeMetrics(row, asOf) }));
+    const fingerprint = createHash("sha1")
+      .update(
+        JSON.stringify(
+          entries
+            .map(({ row, metrics }) => [
+              row.id,
+              row.rate,
+              metrics.currentPhase,
+              metrics.remainingConsMonths,
+              metrics.remainingDlpMonths,
+              metrics.staffBalanceMmConstruction,
+              metrics.staffBalanceMmDlp
+            ])
+            .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+        )
+      )
+      .digest("hex");
+    return { entries, fingerprint, cacheKey: `${normalized}|${year}-${month}` };
+  },
+
+  /**
+   * Returns the saved AI clash solution for this person and month, if one exists — never calls the AI.
+   * `stale` is true when this person's assignments/balances have changed since it was generated.
+   */
+  async getSavedClashSolution(staffName: string, year: number, month: number) {
+    const { entries, fingerprint, cacheKey } = await this._clashInputs(staffName, year, month);
+    const saved = await subStaffRepository.getAiCache("clash-solution", cacheKey);
+    if (!saved) return { saved: null };
+    const payload = saved.payload as {
+      explanation: string;
+      allocations: Array<{ assignmentId: string; siteName: string; designation: string; constructionDays: number; dlpDays: number }>;
+      edited?: boolean;
+    };
+    const knownIds = new Set(entries.map((e) => e.row.id));
+    return {
+      saved: {
+        explanation: payload.explanation ?? "",
+        // Drop rows for assignments that have since been removed or marked Left.
+        allocations: (payload.allocations ?? []).filter((a) => knownIds.has(a.assignmentId)),
+        edited: Boolean(payload.edited),
+        savedAt: saved.updatedAt.toISOString(),
+        stale: saved.fingerprint !== fingerprint
+      }
+    };
+  },
+
+  /**
+   * AI clash solution, saved per person per month. Unless `regenerate` is set, a saved answer is
+   * returned as-is with no AI call — so the same question is only ever paid for once.
+   */
+  async getClashSolution(staffName: string, year: number, month: number, regenerate = false) {
+    if (!regenerate) {
+      const existing = await this.getSavedClashSolution(staffName, year, month);
+      if (existing.saved) return { ...existing.saved, fromCache: true };
+    }
+    const generated = await this._generateClashSolution(staffName, year, month);
+    const { fingerprint, cacheKey } = await this._clashInputs(staffName, year, month);
+    const saved = await subStaffRepository.saveAiCache("clash-solution", cacheKey, fingerprint, {
+      ...generated,
+      edited: false
+    });
+    return { ...generated, edited: false, savedAt: saved.updatedAt.toISOString(), stale: false, fromCache: false };
+  },
+
+  /**
+   * Applies a (possibly hand-edited) clash solution to the month's plan in one go — every row saved
+   * and confirmed so a later Generate/Refresh keeps it — and saves the edited version as this
+   * month's solution, so reopening shows exactly what was applied.
+   */
+  async applyClashSolution(
+    staffName: string,
+    year: number,
+    month: number,
+    explanation: string,
+    allocations: Array<{ assignmentId: string; siteName: string; designation: string; constructionDays: number; dlpDays: number }>
+  ) {
+    const { entries, fingerprint, cacheKey } = await this._clashInputs(staffName, year, month);
+    const byId = new Map(entries.map((e) => [e.row.id, e]));
+    const rows = allocations
+      .filter((a) => byId.has(a.assignmentId))
+      .map((a) => {
+        const phase = byId.get(a.assignmentId)!.metrics.currentPhase;
+        // Same one-phase rule as everywhere else: a project's month goes only to its current phase.
+        return {
+          assignmentId: a.assignmentId,
+          plannedDaysConstruction: phase === "CONSTRUCTION" ? round2(a.constructionDays) : 0,
+          plannedDaysDlp: phase === "DLP" ? round2(a.dlpDays) : 0
+        };
+      });
+    await subStaffRepository.setPlansBulk(year, month, rows);
+    await subStaffRepository.saveAiCache("clash-solution", cacheKey, fingerprint, {
+      explanation,
+      allocations: allocations
+        .filter((a) => byId.has(a.assignmentId))
+        .map((a) => {
+          const row = rows.find((r) => r.assignmentId === a.assignmentId)!;
+          return { ...a, constructionDays: row.plannedDaysConstruction, dlpDays: row.plannedDaysDlp };
+        }),
+      edited: true
+    });
+    return { appliedCount: rows.length };
+  },
+
+  /** Asks the AI for a fresh day split (always a paid call — callers go through getClashSolution). */
+  async _generateClashSolution(staffName: string, year: number, month: number) {
+    if (!env.OPENROUTER_API_KEY) {
+      throw badRequest("AI clash resolution isn't configured — set OPENROUTER_API_KEY on the server.");
+    }
+    const { entries } = await this._clashInputs(staffName, year, month);
+    if (entries.length < 2) {
       throw badRequest("No clash to resolve for this person — they're on fewer than 2 competing assignments.");
     }
-
-    const entries = assignments.map((row) => ({ row, metrics: computeMetrics(row, asOf) }));
 
     const projectLines = entries
       .map(
@@ -762,6 +861,15 @@ export const subStaffService = {
     });
     // Drop anything the AI invented that isn't actually one of this person's assignments.
     const filteredAllocations = allocations.filter((a) => knownIds.has(a.assignmentId));
+    // Never hand back more than a 30-day month in total — scale down proportionally if the AI overshot.
+    const total = filteredAllocations.reduce((sum, a) => sum + a.constructionDays + a.dlpDays, 0);
+    if (total > 30) {
+      const factor = 30 / total;
+      for (const a of filteredAllocations) {
+        a.constructionDays = round2(a.constructionDays * factor);
+        a.dlpDays = round2(a.dlpDays * factor);
+      }
+    }
 
     return {
       explanation: typeof parsed.explanation === "string" ? parsed.explanation : "",
@@ -859,7 +967,7 @@ export const subStaffService = {
    * candidate, also asks the AI (if configured) to rank them by remaining time and rate; with 0 or 1
    * candidates there's nothing to rank, so the AI is skipped entirely to avoid spending a call on it.
    */
-  async getReassignmentSuggestions(assignmentId: string) {
+  async getReassignmentSuggestions(assignmentId: string, regenerate = false) {
     const assignment = await subStaffRepository.findById(assignmentId);
     if (!assignment) throw notFound("Assignment not found");
     const asOf = new Date();
@@ -885,7 +993,26 @@ export const subStaffService = {
     }));
 
     let recommendation = "";
-    if (candidates.length > 1 && env.OPENROUTER_API_KEY) {
+    let recommendationSavedAt: string | null = null;
+    // The AI recommendation is saved per completed assignment and reused while the open-slot list it
+    // ranked is unchanged — reopening this popup (or refocusing the tab) never pays for a second call.
+    const fingerprint = createHash("sha1")
+      .update(
+        JSON.stringify(
+          candidates
+            .map((c) => [c.assignmentId, c.rate, c.metrics.remainingConsMonths, c.metrics.remainingDlpMonths])
+            .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+        )
+      )
+      .digest("hex");
+    if (candidates.length > 1 && !regenerate) {
+      const cached = await subStaffRepository.getAiCache("reassignment", assignmentId);
+      if (cached && cached.fingerprint === fingerprint) {
+        recommendation = String((cached.payload as { recommendation?: string }).recommendation ?? "");
+        recommendationSavedAt = cached.updatedAt.toISOString();
+      }
+    }
+    if (candidates.length > 1 && env.OPENROUTER_API_KEY && !recommendationSavedAt) {
       const lines = candidates
         .map(
           (c, i) =>
@@ -918,6 +1045,10 @@ export const subStaffService = {
         if (response.ok) {
           const payload = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
           recommendation = payload.choices?.[0]?.message?.content ?? "";
+          if (recommendation) {
+            const saved = await subStaffRepository.saveAiCache("reassignment", assignmentId, fingerprint, { recommendation });
+            recommendationSavedAt = saved.updatedAt.toISOString();
+          }
         } else {
           logger.warn({ status: response.status }, "OpenRouter reassignment-suggestion request failed");
         }
@@ -936,7 +1067,8 @@ export const subStaffService = {
         remainingConsMonths: c.metrics.remainingConsMonths,
         remainingDlpMonths: c.metrics.remainingDlpMonths
       })),
-      recommendation
+      recommendation,
+      recommendationSavedAt
     };
   },
 

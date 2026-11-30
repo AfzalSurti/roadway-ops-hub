@@ -24,7 +24,20 @@ export function ReassignmentSuggestionsDialog({
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ["sub-staff-reassignment-suggestions", assignmentId],
     queryFn: () => api.getSubStaffReassignmentSuggestions(assignmentId ?? ""),
-    enabled: Boolean(assignmentId)
+    enabled: Boolean(assignmentId),
+    // The server saves the AI recommendation and reuses it, but there's still no reason to re-ask on
+    // every tab refocus — only an explicit Regenerate goes back to the AI.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false
+  });
+
+  const regenerateMutation = useMutation({
+    mutationFn: () => api.getSubStaffReassignmentSuggestions(assignmentId ?? "", true),
+    onSuccess: (result) => {
+      queryClient.setQueryData(["sub-staff-reassignment-suggestions", assignmentId], result);
+      toast.success("New AI recommendation saved");
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not regenerate")
   });
 
   const fillMutation = useMutation({
@@ -69,9 +82,29 @@ export function ReassignmentSuggestionsDialog({
         ) : (
           <div className="space-y-3">
             {data.recommendation ? (
-              <div className="rounded-xl border border-border/40 bg-secondary/20 p-3 text-xs inline-flex gap-2">
-                <Sparkles className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <span>{data.recommendation}</span>
+              <div className="rounded-xl border border-border/40 bg-secondary/20 p-3 text-xs space-y-2">
+                <div className="flex gap-2">
+                  <Sparkles className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span>{data.recommendation}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span>
+                    {data.recommendationSavedAt
+                      ? `Saved AI answer from ${new Date(data.recommendationSavedAt).toLocaleString("en-IN")} — reused, no new AI cost`
+                      : ""}
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px] gap-1"
+                    disabled={regenerateMutation.isPending}
+                    onClick={() => regenerateMutation.mutate()}
+                  >
+                    {regenerateMutation.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                    Regenerate (uses AI)
+                  </Button>
+                </div>
               </div>
             ) : null}
             <div className="overflow-x-auto rounded-xl border border-border/40">
