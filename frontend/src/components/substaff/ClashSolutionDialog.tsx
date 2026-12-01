@@ -6,7 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { AlertTriangle, Loader2, Sparkles } from "lucide-react";
+import { AlertTriangle, Loader2, Sparkles, UserCheck } from "lucide-react";
+import { PlacementSuggestionsPanel } from "@/components/substaff/PlacementSuggestionsPanel";
 import { toast } from "sonner";
 
 const MONTH_NAMES = [
@@ -94,6 +95,8 @@ export function ClashSolutionDialog({
   });
 
   const totalDays = allocations.reduce((s, a) => s + (a.constructionDays || 0) + (a.dlpDays || 0), 0);
+  // Nothing to split (no MM left anywhere / projects over): suggest where they can go instead.
+  const freeForDeployment = Boolean(saved && (saved.freeForDeployment || saved.allocations.every((a) => !a.constructionDays && !a.dlpDays)));
 
   function updateAllocation(assignmentId: string, field: "constructionDays" | "dlpDays", value: number) {
     setAllocations((prev) => prev.map((a) => (a.assignmentId === assignmentId ? { ...a, [field]: value } : a)));
@@ -252,6 +255,21 @@ export function ClashSolutionDialog({
                 Days are only kept for each project's current phase (Construction or DLP) when applied.
               </p>
             </>
+          ) : null}
+
+          {freeForDeployment && staffName ? (
+            <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-3 space-y-2">
+              <p className="text-sm font-semibold inline-flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+                <UserCheck className="h-4 w-4" /> Free for deployment — other sites needing this designation
+              </p>
+              <PlacementSuggestionsPanel
+                queryKey={["staff-placement", staffName.trim().toLowerCase()]}
+                personName={staffName}
+                fetchSaved={() => api.getSavedStaffPlacement(staffName)}
+                fetchNew={(regenerate) => api.getStaffPlacement(staffName, regenerate)}
+                onDeployed={onClose}
+              />
+            </div>
           ) : null}
         </div>
 

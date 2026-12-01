@@ -39,6 +39,7 @@ function disciplinesOf(designation: string) {
 }
 
 export function designationScore(a: string, b: string) {
+  if (a.trim() && a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase()) return 10;
   const da = disciplinesOf(a);
   const db = disciplinesOf(b);
   let score = 0;
@@ -52,6 +53,11 @@ export function designationScore(a: string, b: string) {
 
 type Suggestion = {
   openSlotAssignmentId: string | null;
+  /** "open": an unfilled TO BE NAME row. "vacated": someone Left with MM balance still unused. */
+  slotKind?: "open" | "vacated";
+  /** For a vacated position: who left it and the MM still available on it. */
+  vacatedBy?: string;
+  balanceMm?: number;
   siteName: string;
   designation: string;
   rate: number;
@@ -61,18 +67,47 @@ type Suggestion = {
 
 type PlacementPayload = { summary: string; suggestions: Suggestion[]; source: "ai" | "rules" };
 
-/** Everything the placement suggestion looks at, plus a fingerprint so a saved answer can be
- * flagged out of date once the person's designation, projects or the open positions change. */
-async function placementInputs(memberId: string) {
-  const member = await tpiStaffRepository.findById(memberId);
-  if (!member) throw notFound("Roster entry not found");
-  const assignments = await subStaffRepository.list({ status: "ACTIVE" });
+/** True when a Left person's slot has already been taken over (Replace / deploy record "Replacement for X"). */
+function isReplaced(
+  left: { siteName: string; designation: string; staffName: string },
+  active: Array<{ siteName: string; designation: string; remark: string }>
+) {
+  const marker = `replacement for ${normalizeStaffName(left.staffName)}`;
+  return active.some(
+    (r) =>
+      r.siteName.trim().toLowerCase() === left.siteName.trim().toLowerCase() &&
+      r.designation.trim().toLowerCase() === left.designation.trim().toLowerCase() &&
+      normalizeStaffName(r.remark).startsWith(marker)
+  );
+}
+
+/**
+ * Everything a placement suggestion looks at for one person, plus a fingerprint so a saved answer can
+ * be flagged out of date once the person's designation, projects or the available positions change.
+ * Available positions are unfilled "TO BE NAME" rows and vacated ones — someone Left with MM balance
+ * still unused on a project that's still running, and not yet replaced.
+ */
+async function placementInputsFor(person: { name: string; designation: string }) {
+  const all = await subStaffRepository.list({});
+  const assignments = all.filter((r) => r.status === "ACTIVE");
   const asOf = new Date();
-  const key = normalizeStaffName(member.name);
+  const key = normalizeStaffName(person.name);
   const current = assignments.filter((r) => normalizeStaffName(r.staffName) === key);
-  const openSlots = assignments
-    .filter((r) => subStaffService._isOpenSlotName(r.staffName))
-    .map((r) => ({ row: r, metrics: computeMetrics(r, asOf) }))
+
+  const openRows = assignments.filter((r) => subStaffService._isOpenSlotName(r.staffName));
+  const vacatedRows = all.filter(
+    (r) =>
+      r.status === "LEFT" &&
+      r.totalMm - r.usedMm > 0 &&
+      normalizeStaffName(r.staffName) !== key &&
+      !subStaffService._isOpenSlotName(r.staffName) &&
+      !isReplaced(r, assignments)
+  );
+  const openSlots = [
+    ...openRows.map((r) => ({ row: r, kind: "open" as const })),
+    ...vacatedRows.map((r) => ({ row: r, kind: "vacated" as const }))
+  ]
+    .map((s) => ({ ...s, metrics: computeMetrics(s.row, asOf) }))
     .filter((s) => s.metrics.currentPhase !== "COMPLETED");
 
   // Sites still running, with the designations already on them — for "this site has no X yet" ideas.
@@ -89,16 +124,50 @@ async function placementInputs(memberId: string) {
   const fingerprint = createHash("sha1")
     .update(
       JSON.stringify([
-        member.designation,
-        current.map((r) => r.id).sort(),
-        openSlots.map((s) => [s.row.id, s.row.designation, s.row.rate, s.metrics.currentPhase]).sort()
+        person.designation,
+        current.map((r) => [r.id, round2(r.totalMm - r.usedMm)]).sort(),
+        openSlots.map((s) => [s.row.id, s.kind, s.row.designation, s.row.rate, s.metrics.currentPhase]).sort()
       ])
     )
     .digest("hex");
-  return { member, current, openSlots, sites: [...sites.values()], fingerprint };
+  return { member: person, current, openSlots, sites: [...sites.values()], fingerprint };
 }
 
-type PlacementInputs = Awaited<ReturnType<typeof placementInputs>>;
+function round2(value: number) {
+  return Math.round((value || 0) * 100) / 100;
+}
+
+async function placementInputs(memberId: string) {
+  const member = await tpiStaffRepository.findById(memberId);
+  if (!member) throw notFound("Roster entry not found");
+  return placementInputsFor({ name: member.name, designation: member.designation });
+}
+
+/** For someone known only from the staff register: their designation is the one they hold most. */
+async function staffPlacementInputs(staffName: string) {
+  const key = normalizeStaffName(staffName);
+  const rows = (await subStaffRepository.list({})).filter((r) => normalizeStaffName(r.staffName) === key);
+  if (rows.length === 0) throw notFound("No staff records found for this person");
+  const counts = new Map<string, number>();
+  for (const r of rows) if (r.designation) counts.set(r.designation, (counts.get(r.designation) ?? 0) + 1);
+  const designation = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+  return placementInputsFor({ name: rows[0].staffName, designation });
+}
+
+type PlacementInputs = Awaited<ReturnType<typeof placementInputsFor>>;
+
+function slotFields(s: PlacementInputs["openSlots"][number]) {
+  return {
+    openSlotAssignmentId: s.row.id,
+    slotKind: s.kind,
+    vacatedBy: s.kind === "vacated" ? s.row.staffName : undefined,
+    balanceMm: s.kind === "vacated" ? round2(s.row.totalMm - s.row.usedMm) : undefined,
+    siteName: s.row.siteName,
+    designation: s.row.designation,
+    rate: s.row.rate,
+    phase: s.metrics.currentPhase
+  };
+}
 
 export const tpiStaffService = {
   /**
@@ -220,20 +289,20 @@ export const tpiStaffService = {
     if (ranked.length === 0) {
       return {
         source: "rules",
-        summary: `No open ("TO BE NAME") position matches the designation "${member.designation}" right now.`,
+        summary: `No open or vacated position matches the designation "${member.designation}" right now.`,
         suggestions: []
       };
     }
     return {
       source: "rules",
-      summary: `Open positions whose designation matches "${member.designation}", soonest-ending first.`,
+      summary: `Open / vacated positions whose designation matches "${member.designation}", best match and soonest-ending first.`,
       suggestions: ranked.map(({ s }) => ({
-        openSlotAssignmentId: s.row.id,
-        siteName: s.row.siteName,
-        designation: s.row.designation,
-        rate: s.row.rate,
-        phase: s.metrics.currentPhase,
-        reason: `Open ${s.row.designation} position, ${s.metrics.currentPhase === "DLP" ? "DLP" : "Construction"} period with ${s.metrics.phaseRemainingMonths.toFixed(1)} months left.`
+        ...slotFields(s),
+        reason:
+          (s.kind === "vacated"
+            ? `${s.row.staffName} left with ${round2(s.row.totalMm - s.row.usedMm)} MM unused — ${s.row.designation} needed`
+            : `Open ${s.row.designation} position`) +
+          `, ${s.metrics.currentPhase === "DLP" ? "DLP" : "Construction"} period with ${s.metrics.phaseRemainingMonths.toFixed(1)} months left.`
       }))
     };
   },
@@ -245,7 +314,8 @@ export const tpiStaffService = {
       .slice(0, 60)
       .map(
         (s) =>
-          `- openSlotId=${s.row.id} | Project: ${s.row.siteName} | Designation: ${s.row.designation} | Rate: ${s.row.rate} | ` +
+          `- openSlotId=${s.row.id} | ${s.kind === "vacated" ? `VACATED by ${s.row.staffName} (left, ${round2(s.row.totalMm - s.row.usedMm)} MM unused)` : "UNFILLED (TO BE NAME)"} | ` +
+          `Project: ${s.row.siteName} | Designation: ${s.row.designation} | Rate: ${s.row.rate} | ` +
           `Phase: ${s.metrics.currentPhase} | Months left in phase: ${s.metrics.phaseRemainingMonths.toFixed(1)}`
       )
       .join("\n");
@@ -256,7 +326,8 @@ export const tpiStaffService = {
     const systemPrompt = [
       "You help an infrastructure consultancy place its employees on highway projects.",
       "Given one employee's company designation, suggest up to 3 places they fit, best first.",
-      "Strongly prefer the listed open positions (unfilled 'TO BE NAME' slots) whose designation matches the",
+      "Strongly prefer the listed open positions (unfilled 'TO BE NAME' slots, or VACATED slots where someone left",
+      "with man-months still unused) whose designation matches the",
       "employee's discipline — company titles differ from project titles (e.g. 'Senior Horticulturist' fits",
       "'HORTICULTURE EXPERT', 'Engineer Highway' fits 'AHE'). Among matches prefer fewer months left and higher",
       "rate. Only if no open position fits, you may suggest a running project that lacks that designation, with",
@@ -302,14 +373,7 @@ export const tpiStaffService = {
       for (const s of parsed.suggestions ?? []) {
         const slot = s.openSlotId ? slotsById.get(s.openSlotId) : undefined;
         if (slot) {
-          suggestions.push({
-            openSlotAssignmentId: slot.row.id,
-            siteName: slot.row.siteName,
-            designation: slot.row.designation,
-            rate: slot.row.rate,
-            phase: slot.metrics.currentPhase,
-            reason: String(s.reason ?? "")
-          });
+          suggestions.push({ ...slotFields(slot), reason: String(s.reason ?? "") });
         } else if (s.siteName && sites.some((x) => x.siteName.trim().toLowerCase() === s.siteName!.trim().toLowerCase())) {
           // Only keep project ideas for sites that actually exist — never something the AI invented.
           const site = sites.find((x) => x.siteName.trim().toLowerCase() === s.siteName!.trim().toLowerCase())!;
@@ -330,17 +394,12 @@ export const tpiStaffService = {
     }
   },
 
-  /**
-   * Where this person could be placed, by designation. Saved per person and reused (no new AI cost)
-   * until `regenerate` is set; `stale` flags a saved answer whose inputs have since changed.
-   */
-  async getPlacementSuggestion(memberId: string, regenerate = false) {
-    const inputs = await placementInputs(memberId);
+  async _cachedPlacement(kind: string, cacheKey: string, inputs: PlacementInputs, regenerate: boolean) {
     if (!inputs.member.designation) {
       throw badRequest("Add this person's designation first — suggestions are matched by designation.");
     }
     if (!regenerate) {
-      const saved = await subStaffRepository.getAiCache("tpi-placement", memberId);
+      const saved = await subStaffRepository.getAiCache(kind, cacheKey);
       if (saved) {
         return {
           ...(saved.payload as PlacementPayload),
@@ -351,14 +410,12 @@ export const tpiStaffService = {
       }
     }
     const result = (await this._aiSuggestions(inputs)) ?? this._ruleSuggestions(inputs);
-    const saved = await subStaffRepository.saveAiCache("tpi-placement", memberId, inputs.fingerprint, result);
+    const saved = await subStaffRepository.saveAiCache(kind, cacheKey, inputs.fingerprint, result);
     return { ...result, savedAt: saved.updatedAt.toISOString(), stale: false, fromCache: false };
   },
 
-  /** Saved placement suggestion only — never calls the AI. */
-  async getSavedPlacementSuggestion(memberId: string) {
-    const inputs = await placementInputs(memberId);
-    const saved = await subStaffRepository.getAiCache("tpi-placement", memberId);
+  async _savedPlacement(kind: string, cacheKey: string, inputs: PlacementInputs) {
+    const saved = await subStaffRepository.getAiCache(kind, cacheKey);
     if (!saved) return { saved: null };
     return {
       saved: {
@@ -368,5 +425,88 @@ export const tpiStaffService = {
         fromCache: true
       }
     };
+  },
+
+  /**
+   * Where this roster person could be placed, by designation. Saved per person and reused (no new AI
+   * cost) until `regenerate` is set; `stale` flags a saved answer whose inputs have since changed.
+   */
+  async getPlacementSuggestion(memberId: string, regenerate = false) {
+    return this._cachedPlacement("tpi-placement", memberId, await placementInputs(memberId), regenerate);
+  },
+
+  /** Saved placement suggestion only — never calls the AI. */
+  async getSavedPlacementSuggestion(memberId: string) {
+    return this._savedPlacement("tpi-placement", memberId, await placementInputs(memberId));
+  },
+
+  /** Same, for someone known by their staff-register name — e.g. a person whose MM is used up
+   * everywhere and is free for deployment on another site in the same designation. */
+  async getStaffPlacement(staffName: string, regenerate = false) {
+    return this._cachedPlacement(
+      "staff-placement",
+      normalizeStaffName(staffName),
+      await staffPlacementInputs(staffName),
+      regenerate
+    );
+  },
+
+  async getSavedStaffPlacement(staffName: string) {
+    return this._savedPlacement("staff-placement", normalizeStaffName(staffName), await staffPlacementInputs(staffName));
+  },
+
+  /**
+   * Puts a person into a suggested position. An unfilled TO BE NAME row is simply renamed to them; a
+   * vacated one (someone Left with MM balance unused) gets a new record for them on the same project,
+   * designation, rate and period, starting today with that unused balance — the Left record stays as
+   * history and is marked as replaced, so the same balance can't be handed out twice.
+   */
+  async deployToSlot(slotAssignmentId: string, staffName: string) {
+    const name = staffName.replace(/\s+/g, " ").trim();
+    if (!name) throw badRequest("Staff name is required");
+    const slot = await subStaffRepository.findById(slotAssignmentId);
+    if (!slot) throw notFound("Position not found");
+    if (slot.status === "ACTIVE" && subStaffService._isOpenSlotName(slot.staffName)) {
+      return subStaffService.fillOpenSlot(slotAssignmentId, name);
+    }
+    if (slot.status !== "LEFT") throw badRequest("That position is already filled.");
+    const balance = round2(slot.totalMm - slot.usedMm);
+    if (balance <= 0) throw badRequest("No MM balance is left on that position.");
+    const active = await subStaffRepository.list({ status: "ACTIVE" });
+    if (isReplaced(slot, active)) throw badRequest(`${slot.staffName}'s position has already been taken over.`);
+    const today = new Date().toISOString().slice(0, 10);
+    // The Left record's End Date is when that person left — use the project's end date (the one most
+    // of its other records share) for whoever takes over.
+    const siteRows = (await subStaffRepository.list({ siteName: slot.siteName })).filter(
+      (r) => r.siteName.trim().toLowerCase() === slot.siteName.trim().toLowerCase() && r.status === "ACTIVE" && r.endDate
+    );
+    const endCounts = new Map<string, number>();
+    for (const r of siteRows) {
+      const k = r.endDate!.toISOString();
+      endCounts.set(k, (endCounts.get(k) ?? 0) + 1);
+    }
+    const projectEnd = [...endCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    return subStaffService.create({
+      siteName: slot.siteName,
+      projectId: slot.projectId,
+      clientCategory: slot.clientCategory,
+      staffName: name,
+      designation: slot.designation,
+      coOrdinator: slot.coOrdinator,
+      rate: slot.rate,
+      constructionPeriodMonths: slot.constructionPeriodMonths,
+      dlpMonths: slot.dlpMonths,
+      eotMonths: slot.eotMonths,
+      eotAppliesTo: slot.eotAppliesTo,
+      totalPeriodMonths: slot.totalPeriodMonths,
+      startDate: today,
+      endDate: projectEnd,
+      lastBilledMonth: slot.lastBilledMonth ? slot.lastBilledMonth.toISOString() : null,
+      lastBilledDate: slot.lastBilledDate ? slot.lastBilledDate.toISOString() : null,
+      totalMm: balance,
+      usedMm: 0,
+      remark: `Replacement for ${slot.staffName} (deployed ${today})`,
+      status: "ACTIVE"
+    });
   }
 };

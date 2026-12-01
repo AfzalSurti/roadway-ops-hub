@@ -62,9 +62,23 @@ export function ReplaceStaffDialog({
   const [lastDay, setLastDay] = useState(todayInput());
   const [newForm, setNewForm] = useState<SubStaffFormState>(emptySubStaffForm);
 
+  // Someone already Left (with MM balance still open): their record isn't touched again — the new
+  // person simply takes over the unused balance.
+  const alreadyLeft = assignment?.status === "LEFT";
+  // A Left record's End Date is the day that person left, not the project's — take the project's own
+  // end date (the one most of its records share) for whoever takes over.
+  const { data: periods = [] } = useQuery({
+    queryKey: ["sub-staff-project-periods"],
+    queryFn: () => api.getSubStaffProjectPeriods(),
+    enabled: alreadyLeft
+  });
+  const projectEndDate =
+    periods.find((p) => p.siteName.trim().toLowerCase() === assignment?.siteName.trim().toLowerCase())?.endDate ?? null;
+
   useEffect(() => {
     if (!assignment) return;
-    const defaultLastDay = todayInput();
+    const leftOn = assignment.status === "LEFT" ? toDateInput(assignment.endDate) : "";
+    const defaultLastDay = leftOn || todayInput();
     setLastDay(defaultLastDay);
     const remainingMm = round2(assignment.totalMm - assignment.usedMm);
     setNewForm({
@@ -79,22 +93,29 @@ export function ReplaceStaffDialog({
       dlpMonths: assignment.dlpMonths ? String(assignment.dlpMonths) : "",
       eotMonths: assignment.eotMonths ? String(assignment.eotMonths) : "",
       totalPeriodMonths: assignment.totalPeriodMonths ? String(assignment.totalPeriodMonths) : "",
-      startDate: addOneDay(defaultLastDay),
-      endDate: toDateInput(assignment.endDate),
+      // A position vacated in the past is taken over from today.
+      startDate: leftOn && addOneDay(leftOn) < todayInput() ? todayInput() : addOneDay(defaultLastDay),
+      endDate: toDateInput(assignment.status === "LEFT" ? projectEndDate : assignment.endDate),
       totalMm: remainingMm > 0 ? String(remainingMm) : "",
       usedMm: "0",
-      remark: `Replacement for ${assignment.staffName} (left ${defaultLastDay})`
+      remark: `Replacement for ${assignment.staffName} (left ${defaultLastDay})`,
+      eotAppliesTo: assignment.eotAppliesTo,
+      clientCategory: assignment.clientCategory,
+      lastBilledMonth: toDateInput(assignment.lastBilledMonth),
+      lastBilledDate: toDateInput(assignment.lastBilledDate)
     });
-  }, [assignment]);
+  }, [assignment, projectEndDate]);
 
   const replaceMutation = useMutation({
     mutationFn: async () => {
       if (!assignment) return;
-      await api.updateSubStaffAssignment(assignment.id, {
-        endDate: lastDay,
-        status: "LEFT",
-        skipOpenSlotAutoCreate: true
-      });
+      if (assignment.status !== "LEFT") {
+        await api.updateSubStaffAssignment(assignment.id, {
+          endDate: lastDay,
+          status: "LEFT",
+          skipOpenSlotAutoCreate: true
+        });
+      }
       await api.createSubStaffAssignment(subStaffFormToPayload(newForm));
     },
     onSuccess: async () => {
@@ -120,14 +141,16 @@ export function ReplaceStaffDialog({
             Replace {assignment?.staffName}
           </DialogTitle>
           <DialogDescription>
-            {assignment?.staffName}'s record as {assignment?.designation || "—"} on {assignment?.siteName} is kept,
-            marked Left as of their last day. The new person below takes over the same slot from the next day,
-            starting with the remaining balance.
+            {alreadyLeft
+              ? `${assignment?.staffName} has already left ${assignment?.siteName} with ${(
+                  (assignment?.totalMm ?? 0) - (assignment?.usedMm ?? 0)
+                ).toFixed(2)} MM still unused. Their record stays as history; the new person below takes over that balance.`
+              : `${assignment?.staffName}'s record as ${assignment?.designation || "—"} on ${assignment?.siteName} is kept, marked Left as of their last day. The new person below takes over the same slot from the next day, starting with the remaining balance.`}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
-          <div>
+          <div className={alreadyLeft ? "hidden" : undefined}>
             <label className="text-xs text-muted-foreground mb-1 block">
               {assignment?.staffName}'s last day on this assignment
             </label>

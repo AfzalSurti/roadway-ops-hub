@@ -24,7 +24,8 @@ type FormState = {
   dlpMonths: string;
   eotMonths: string;
   eotAppliesTo: SubStaffEotAppliesTo;
-  mmEot: string;
+  mmEotConstruction: string;
+  mmEotDlp: string;
 };
 
 function toDateInput(value: string | null) {
@@ -39,7 +40,8 @@ function fromPeriod(period: SubStaffProjectPeriod): FormState {
     dlpMonths: String(period.dlpMonths ?? 0),
     eotMonths: String(period.eotMonths ?? 0),
     eotAppliesTo: period.eotAppliesTo,
-    mmEot: ""
+    mmEotConstruction: "",
+    mmEotDlp: ""
   };
 }
 
@@ -109,7 +111,8 @@ export function ProjectPeriodDialog({
     if (form.dlpMonths !== original.dlpMonths) payload.dlpMonths = dlp;
     if (form.eotMonths !== original.eotMonths) payload.eotMonths = eot;
     if (form.eotAppliesTo !== original.eotAppliesTo) payload.eotAppliesTo = form.eotAppliesTo;
-    if (form.mmEot.trim() !== "") payload.mmEot = Number(form.mmEot) || 0;
+    if (form.mmEotConstruction.trim() !== "") payload.mmEotConstruction = Number(form.mmEotConstruction) || 0;
+    if (form.mmEotDlp.trim() !== "") payload.mmEotDlp = Number(form.mmEotDlp) || 0;
     if (Object.keys(payload).length === 1) {
       toast.info("Nothing changed");
       return;
@@ -180,21 +183,33 @@ export function ProjectPeriodDialog({
             </Select>
             {mixedNote("eotAppliesTo")}
           </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label>EOT MM per staff (optional)</Label>
+          <div className="space-y-1.5">
+            <Label>EOT MM per staff — Construction (optional)</Label>
             <Input
               type="number"
               min="0"
               step="0.01"
-              placeholder="Leave blank to keep each staff member's own EOT MM"
-              value={form.mmEot}
-              onChange={(e) => set({ mmEot: e.target.value })}
+              placeholder="Blank = keep each person's own"
+              value={form.mmEotConstruction}
+              onChange={(e) => set({ mmEotConstruction: e.target.value })}
             />
-            <span className="text-[11px] text-muted-foreground">
-              If the EOT also grants every staff member extra man-months, enter them here — it sets EOT MM on all{" "}
-              {period.staffCount} record(s) and recalculates their Total MM.
-            </span>
           </div>
+          <div className="space-y-1.5">
+            <Label>EOT MM per staff — DLP (optional)</Label>
+            <Input
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="Blank = keep each person's own"
+              value={form.mmEotDlp}
+              onChange={(e) => set({ mmEotDlp: e.target.value })}
+            />
+          </div>
+          <span className="sm:col-span-2 text-[11px] text-muted-foreground">
+            If the EOT also grants every staff member extra man-months, enter them here, split between Construction
+            and DLP — it sets EOT MM on all {period.staffCount} record(s) and recalculates their Total MM. Different
+            amounts per person can be set in each staff record.
+          </span>
         </div>
 
         <div className="rounded-lg border border-border/40 bg-secondary/20 p-3 text-xs space-y-1">

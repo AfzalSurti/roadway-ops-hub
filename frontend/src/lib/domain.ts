@@ -717,7 +717,10 @@ export type SubStaffAssignment = {
   lastBilledDate: string | null;
   mmConstruction: number;
   mmDlp: number;
+  /** Total EOT MM = mmEotConstruction + mmEotDlp. */
   mmEot: number;
+  mmEotConstruction: number;
+  mmEotDlp: number;
   totalMm: number;
   usedMm: number;
   remark: string;
@@ -769,8 +772,12 @@ export type TpiPlacementSuggestion = {
   summary: string;
   source: "ai" | "rules";
   suggestions: Array<{
-    /** Set when the suggestion is an unfilled ("TO BE NAME") position that can be filled in one click. */
+    /** Set when the suggestion is a position that can be filled in one click. */
     openSlotAssignmentId: string | null;
+    /** "open": an unfilled TO BE NAME row. "vacated": someone Left with MM balance still unused. */
+    slotKind?: "open" | "vacated";
+    vacatedBy?: string;
+    balanceMm?: number;
     siteName: string;
     designation: string;
     rate: number;
@@ -832,6 +839,8 @@ export type SubStaffClashSolution = {
   stale: boolean;
   /** Returned from the saved copy, with no new AI call. */
   fromCache?: boolean;
+  /** No MM balance left to plan on any of these sites — the person is free for another site. */
+  freeForDeployment?: boolean;
 };
 
 export type SubStaffPlanRow = {
@@ -881,6 +890,8 @@ export type SubStaffProjectPeriodUpdate = {
   lastBilledDate?: string | null;
   lastBilledMonth?: string | null;
   mmEot?: number;
+  mmEotConstruction?: number;
+  mmEotDlp?: number;
 };
 
 export type SubStaffReassignProjectResult = {

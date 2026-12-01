@@ -30,6 +30,8 @@ type AssignmentFields = {
   mmConstruction?: number;
   mmDlp?: number;
   mmEot?: number;
+  mmEotConstruction?: number;
+  mmEotDlp?: number;
   totalMm?: number;
   usedMm?: number;
   remark?: string;
@@ -78,9 +80,36 @@ const NUMERIC_FIELDS = [
   "mmConstruction",
   "mmDlp",
   "mmEot",
+  "mmEotConstruction",
+  "mmEotDlp",
   "totalMm",
   "usedMm"
 ] as const;
+
+/**
+ * A person's EOT MM is split between Construction and DLP. When either side is given, the total
+ * (mmEot) follows from the two; when only a single EOT MM total comes in (older imports/forms), it all
+ * goes to the side the project's EOT extends, as before.
+ */
+function resolveEotSplit(
+  fields: AssignmentFields,
+  existing?: { mmEotConstruction: number; mmEotDlp: number; eotAppliesTo: SubStaffEotAppliesTo }
+): AssignmentFields {
+  const out = { ...fields };
+  if (fields.mmEotConstruction !== undefined || fields.mmEotDlp !== undefined) {
+    const cons = Number(fields.mmEotConstruction ?? existing?.mmEotConstruction ?? 0) || 0;
+    const dlp = Number(fields.mmEotDlp ?? existing?.mmEotDlp ?? 0) || 0;
+    out.mmEotConstruction = cons;
+    out.mmEotDlp = dlp;
+    out.mmEot = round2(cons + dlp);
+  } else if (fields.mmEot !== undefined) {
+    const total = Number(fields.mmEot) || 0;
+    const side = fields.eotAppliesTo ?? existing?.eotAppliesTo ?? "DLP";
+    out.mmEotConstruction = side === "CONSTRUCTION" ? total : 0;
+    out.mmEotDlp = side === "CONSTRUCTION" ? 0 : total;
+  }
+  return out;
+}
 
 function normalizeNumbers(fields: AssignmentFields) {
   const out: Record<string, number> = {};
@@ -231,6 +260,8 @@ export function computeMetrics(
     mmConstruction: number;
     mmDlp: number;
     mmEot: number;
+    mmEotConstruction?: number;
+    mmEotDlp?: number;
     totalMm: number;
     usedMm: number;
     rate: number;
@@ -265,8 +296,13 @@ export function computeMetrics(
   // Never negative: billing past the end of the DLP window just means the project is completed.
   const remainingDlpMonths = Math.max(0, round2(dlpWindowMonths - billedDlpMonths));
 
-  const mmConstructionTotal = (assignment.mmConstruction || 0) + (eotOnConstruction ? assignment.mmEot || 0 : 0);
-  const mmDlpTotal = (assignment.mmDlp || 0) + (eotOnConstruction ? 0 : assignment.mmEot || 0);
+  // The person's own EOT MM is split Construction / DLP. (A record with only an unsplit total falls
+  // back to the project's EOT side, as before.)
+  const hasSplit = (assignment.mmEotConstruction || 0) + (assignment.mmEotDlp || 0) > 0;
+  const eotMmConstruction = hasSplit ? assignment.mmEotConstruction || 0 : eotOnConstruction ? assignment.mmEot || 0 : 0;
+  const eotMmDlp = hasSplit ? assignment.mmEotDlp || 0 : eotOnConstruction ? 0 : assignment.mmEot || 0;
+  const mmConstructionTotal = (assignment.mmConstruction || 0) + eotMmConstruction;
+  const mmDlpTotal = (assignment.mmDlp || 0) + eotMmDlp;
   const usedMmDlp = Math.max(0, assignment.usedMm - mmConstructionTotal);
   const rawStaffBalanceMmConstruction = round2(mmConstructionTotal - assignment.usedMm);
   const staffBalanceMmDlp = round2(mmDlpTotal - usedMmDlp);
@@ -602,7 +638,8 @@ export const subStaffService = {
     };
   },
 
-  async create(payload: AssignmentFields) {
+  async create(rawPayload: AssignmentFields) {
+    const payload = resolveEotSplit(rawPayload);
     if (!payload.staffName?.trim()) throw notFound("Staff name is required");
     const sortOrder = await subStaffRepository.nextSortOrder();
     const startDate = parseDateField(payload.startDate) ?? null;
@@ -644,9 +681,10 @@ export const subStaffService = {
     return { createdCount: created.length, failedCount: errors.length, created, errors };
   },
 
-  async update(id: string, payload: AssignmentFields) {
+  async update(id: string, rawPayload: AssignmentFields) {
     const existing = await subStaffRepository.findById(id);
     if (!existing) throw notFound("Assignment not found");
+    const payload = resolveEotSplit(rawPayload, existing);
 
     const startDate = payload.startDate === undefined ? undefined : parseDateField(payload.startDate);
     let endDate = payload.endDate === undefined ? undefined : parseDateField(payload.endDate);
@@ -813,6 +851,7 @@ export const subStaffService = {
       explanation: string;
       allocations: Array<{ assignmentId: string; siteName: string; designation: string; constructionDays: number; dlpDays: number }>;
       edited?: boolean;
+      freeForDeployment?: boolean;
     };
     const knownIds = new Set(entries.map((e) => e.row.id));
     return {
@@ -821,6 +860,7 @@ export const subStaffService = {
         // Drop rows for assignments that have since been removed or marked Left.
         allocations: (payload.allocations ?? []).filter((a) => knownIds.has(a.assignmentId)),
         edited: Boolean(payload.edited),
+        freeForDeployment: Boolean(payload.freeForDeployment),
         savedAt: saved.updatedAt.toISOString(),
         stale: saved.fingerprint !== fingerprint
       }
@@ -836,8 +876,29 @@ export const subStaffService = {
       const existing = await this.getSavedClashSolution(staffName, year, month);
       if (existing.saved) return { ...existing.saved, fromCache: true };
     }
+    const { entries, fingerprint, cacheKey } = await this._clashInputs(staffName, year, month);
+    // No MM balance left to plan on any of these sites (or they're all completed): there's nothing for
+    // the AI to split, so don't pay for a call — say they're free for deployment elsewhere instead.
+    if (entries.length >= 2 && entries.every((e) => e.metrics.suggestedDaysPerMonth <= 0)) {
+      const free = {
+        explanation:
+          `${staffName} has no MM balance left to plan on any of these ${entries.length} sites this month ` +
+          `(MM fully used or the project period is over), so no days are needed here. They are free for ` +
+          `deployment on another site in the same designation — see the suggested placements below.`,
+        allocations: entries.map(({ row }) => ({
+          assignmentId: row.id,
+          siteName: row.siteName,
+          designation: row.designation,
+          constructionDays: 0,
+          dlpDays: 0
+        })),
+        freeForDeployment: true,
+        edited: false
+      };
+      const saved = await subStaffRepository.saveAiCache("clash-solution", cacheKey, fingerprint, free);
+      return { ...free, savedAt: saved.updatedAt.toISOString(), stale: false, fromCache: false };
+    }
     const generated = await this._generateClashSolution(staffName, year, month);
-    const { fingerprint, cacheKey } = await this._clashInputs(staffName, year, month);
     const saved = await subStaffRepository.saveAiCache("clash-solution", cacheKey, fingerprint, {
       ...generated,
       edited: false
@@ -1348,6 +1409,8 @@ export const subStaffService = {
       lastBilledDate?: string | null;
       lastBilledMonth?: string | null;
       mmEot?: number;
+      mmEotConstruction?: number;
+      mmEotDlp?: number;
     }
   ) {
     const target = siteName.trim().toLowerCase();
@@ -1387,10 +1450,22 @@ export const subStaffService = {
           const computedEnd = defaultEndDate(effectiveStart, totalPeriodMonths);
           if (computedEnd) data.endDate = computedEnd;
         }
-        if (fields.mmEot !== undefined) {
-          const mmEot = round2(fields.mmEot);
-          data.mmEot = mmEot;
-          data.totalMm = round2((row.mmConstruction || 0) + (row.mmDlp || 0) + mmEot);
+        if (fields.mmEot !== undefined || fields.mmEotConstruction !== undefined || fields.mmEotDlp !== undefined) {
+          const split = resolveEotSplit(
+            {
+              mmEot: fields.mmEot,
+              mmEotConstruction: fields.mmEotConstruction,
+              mmEotDlp: fields.mmEotDlp,
+              eotAppliesTo: fields.eotAppliesTo
+            },
+            row
+          );
+          const cons = round2(split.mmEotConstruction ?? row.mmEotConstruction);
+          const dlp = round2(split.mmEotDlp ?? row.mmEotDlp);
+          data.mmEotConstruction = cons;
+          data.mmEotDlp = dlp;
+          data.mmEot = round2(cons + dlp);
+          data.totalMm = round2((row.mmConstruction || 0) + (row.mmDlp || 0) + cons + dlp);
         }
         return { id: row.id, data };
       })

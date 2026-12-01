@@ -13,6 +13,8 @@ import {
   clashSolutionSchema,
   confirmPlanDaySchema,
   createTpiStaffSchema,
+  deployToSlotSchema,
+  staffPlacementSchema,
   importTpiStaffSchema,
   tpiPlacementSchema,
   updateTpiStaffSchema,
@@ -57,6 +59,10 @@ subStaffRouter.post(
   validate(tpiPlacementSchema),
   asyncHandler(tpiStaffController.getPlacement)
 );
+// Placement for anyone on the staff register (e.g. MM used up everywhere -> free for another site)
+subStaffRouter.get("/staff-placement", asyncHandler(tpiStaffController.getSavedStaffPlacement));
+subStaffRouter.post("/staff-placement", validate(staffPlacementSchema), asyncHandler(tpiStaffController.getStaffPlacement));
+subStaffRouter.post("/deploy", validate(deployToSlotSchema), asyncHandler(tpiStaffController.deployToSlot));
 subStaffRouter.patch("/roster/:memberId", validate(updateTpiStaffSchema), asyncHandler(tpiStaffController.update));
 subStaffRouter.delete("/roster/:memberId", asyncHandler(tpiStaffController.remove));
 

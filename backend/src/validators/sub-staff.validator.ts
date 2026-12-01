@@ -26,6 +26,8 @@ export const upsertSubStaffAssignmentSchema = z.object({
   mmConstruction: numeric,
   mmDlp: numeric,
   mmEot: numeric,
+  mmEotConstruction: numeric,
+  mmEotDlp: numeric,
   totalMm: numeric,
   usedMm: numeric,
   remark: z.string().trim().max(2000).optional(),
@@ -118,6 +120,16 @@ export const importTpiStaffSchema = z.object({
 
 export const tpiPlacementSchema = z.object({ regenerate: z.boolean().optional() });
 
+export const staffPlacementSchema = z.object({
+  staffName: z.string().trim().min(1).max(200),
+  regenerate: z.boolean().optional()
+});
+
+export const deployToSlotSchema = z.object({
+  slotAssignmentId: z.string().min(1),
+  staffName: z.string().trim().min(1).max(200)
+});
+
 export const updateProjectPeriodSchema = z.object({
   siteName: z.string().trim().min(1).max(200),
   constructionPeriodMonths: z.coerce.number().min(0).max(600).optional(),
@@ -127,5 +139,7 @@ export const updateProjectPeriodSchema = z.object({
   startDate: z.string().trim().max(40).nullable().optional(),
   lastBilledDate: z.string().trim().max(40).nullable().optional(),
   lastBilledMonth: z.string().trim().max(40).nullable().optional(),
-  mmEot: z.coerce.number().min(0).max(600).optional()
+  mmEot: z.coerce.number().min(0).max(600).optional(),
+  mmEotConstruction: z.coerce.number().min(0).max(600).optional(),
+  mmEotDlp: z.coerce.number().min(0).max(600).optional()
 });

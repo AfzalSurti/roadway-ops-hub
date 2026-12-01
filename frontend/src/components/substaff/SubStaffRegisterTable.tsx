@@ -75,11 +75,12 @@ export function SubStaffRegisterTable({
     (t, e) => ({
       mmConstruction: t.mmConstruction + e.mmConstruction,
       mmDlp: t.mmDlp + e.mmDlp,
-      mmEot: t.mmEot + e.mmEot,
+      mmEotConstruction: t.mmEotConstruction + (e.mmEotConstruction || 0),
+      mmEotDlp: t.mmEotDlp + (e.mmEotDlp || 0),
       totalMm: t.totalMm + e.totalMm,
       usedMm: t.usedMm + e.usedMm
     }),
-    { mmConstruction: 0, mmDlp: 0, mmEot: 0, totalMm: 0, usedMm: 0 }
+    { mmConstruction: 0, mmDlp: 0, mmEotConstruction: 0, mmEotDlp: 0, totalMm: 0, usedMm: 0 }
   );
 
   const stop = (e: SyntheticEvent) => e.stopPropagation();
@@ -89,7 +90,7 @@ export function SubStaffRegisterTable({
       {projectName ? <ProjectBillingBar projectName={projectName} rows={projectRows} /> : null}
 
       <div className="overflow-auto max-h-[70vh] rounded-xl border border-border/40">
-        <table className="w-full text-[11px] min-w-[1900px]">
+        <table className="w-full text-[11px] min-w-[2000px]">
           <thead className="sticky top-0 z-10 bg-background">
             <tr className="bg-secondary/40 text-muted-foreground">
               <th className="p-1.5 text-left font-medium sticky left-0 bg-secondary z-20">Staff Name</th>
@@ -108,7 +109,8 @@ export function SubStaffRegisterTable({
               <th className="p-1.5 text-right font-medium">Billed Months</th>
               <th className="p-1.5 text-right font-medium">MM (Constr.)</th>
               <th className="p-1.5 text-right font-medium">MM (DLP)</th>
-              <th className="p-1.5 text-right font-medium">MM (EOT)</th>
+              <th className="p-1.5 text-right font-medium">MM (EOT – Constr.)</th>
+              <th className="p-1.5 text-right font-medium">MM (EOT – DLP)</th>
               <th className="p-1.5 text-right font-medium">Total MM</th>
               <th className="p-1.5 text-right font-medium bg-primary/10">Used MM ✎</th>
               <th className="p-1.5 text-right font-medium">Balance MM</th>
@@ -199,7 +201,8 @@ export function SubStaffRegisterTable({
                   </td>
                   <td className="p-1.5 text-right tabular-nums">{e.mmConstruction}</td>
                   <td className="p-1.5 text-right tabular-nums">{e.mmDlp}</td>
-                  <td className="p-1.5 text-right tabular-nums">{e.mmEot}</td>
+                  <td className="p-1.5 text-right tabular-nums">{e.mmEotConstruction || 0}</td>
+                  <td className="p-1.5 text-right tabular-nums">{e.mmEotDlp || 0}</td>
                   <td className="p-1.5 text-right tabular-nums">{e.totalMm}</td>
                   <td className="p-1 text-right bg-primary/5" onClick={stop}>
                     <input
@@ -229,7 +232,8 @@ export function SubStaffRegisterTable({
               <td colSpan={13} />
               <td className="p-1.5 text-right tabular-nums">{totals.mmConstruction.toFixed(2)}</td>
               <td className="p-1.5 text-right tabular-nums">{totals.mmDlp.toFixed(2)}</td>
-              <td className="p-1.5 text-right tabular-nums">{totals.mmEot.toFixed(2)}</td>
+              <td className="p-1.5 text-right tabular-nums">{totals.mmEotConstruction.toFixed(2)}</td>
+              <td className="p-1.5 text-right tabular-nums">{totals.mmEotDlp.toFixed(2)}</td>
               <td className="p-1.5 text-right tabular-nums">{totals.totalMm.toFixed(2)}</td>
               <td className="p-1.5 text-right tabular-nums">{totals.usedMm.toFixed(2)}</td>
               <td className="p-1.5 text-right tabular-nums">{(totals.totalMm - totals.usedMm).toFixed(2)}</td>

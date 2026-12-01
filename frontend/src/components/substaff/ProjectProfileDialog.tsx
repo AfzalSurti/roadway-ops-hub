@@ -132,6 +132,22 @@ export function ProjectProfileDialog({
   const matches = rows.filter((r) => r.siteName.trim().toLowerCase() === normalized);
   const totalMm = matches.reduce((s, r) => s + r.totalMm, 0);
 
+  /**
+   * Replace is offered for anyone active, and for someone who has Left with MM balance still open whose
+   * position nobody has taken over yet (a takeover is recorded as "Replacement for <name>").
+   */
+  const canReplace = (entry: SubStaffAssignment) => {
+    if (entry.status === "ACTIVE") return true;
+    if (entry.totalMm - entry.usedMm <= 0.01) return false;
+    const marker = `replacement for ${entry.staffName.trim().toLowerCase()}`;
+    return !matches.some(
+      (r) =>
+        r.status === "ACTIVE" &&
+        r.designation.trim().toLowerCase() === entry.designation.trim().toLowerCase() &&
+        r.remark.trim().toLowerCase().startsWith(marker)
+    );
+  };
+
   /** New staff on this project start with its project, client, co-ordinator and period already filled in. */
   const openAddStaff = () => {
     const base = matches.find((r) => r.status === "ACTIVE") ?? matches[0];
@@ -145,6 +161,8 @@ export function ProjectProfileDialog({
       mmConstruction: "",
       mmDlp: "",
       mmEot: "",
+      mmEotConstruction: "",
+      mmEotDlp: "",
       totalMm: "",
       usedMm: "",
       remark: "",
@@ -180,7 +198,7 @@ export function ProjectProfileDialog({
   return (
     <>
     <Dialog open={Boolean(projectName)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-6xl max-h-[92vh] overflow-y-auto">
+      <DialogContent className="w-[98vw] max-w-[98vw] h-[96vh] max-h-[96vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{projectName}</DialogTitle>
           <DialogDescription>
@@ -324,7 +342,7 @@ export function ProjectProfileDialog({
                             <Pencil className="h-3.5 w-3.5" />
                             Edit
                           </Button>
-                          {entry.status === "ACTIVE" ? (
+                          {canReplace(entry) ? (
                             <Button
                               type="button"
                               size="sm"

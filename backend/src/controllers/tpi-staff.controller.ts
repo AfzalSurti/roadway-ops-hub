@@ -28,6 +28,18 @@ export const tpiStaffController = {
     return sendSuccess(res, await tpiStaffService.getSavedPlacementSuggestion(req.params.memberId));
   },
 
+  async getSavedStaffPlacement(req: Request, res: Response) {
+    return sendSuccess(res, await tpiStaffService.getSavedStaffPlacement(String(req.query.staffName ?? "")));
+  },
+
+  async getStaffPlacement(req: Request, res: Response) {
+    return sendSuccess(res, await tpiStaffService.getStaffPlacement(req.body.staffName, Boolean(req.body.regenerate)));
+  },
+
+  async deployToSlot(req: Request, res: Response) {
+    return sendSuccess(res, await tpiStaffService.deployToSlot(req.body.slotAssignmentId, req.body.staffName), 201);
+  },
+
   async getPlacement(req: Request, res: Response) {
     return sendSuccess(
       res,

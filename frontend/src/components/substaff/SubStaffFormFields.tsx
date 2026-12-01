@@ -31,6 +31,8 @@ export type SubStaffFormState = {
   mmConstruction: string;
   mmDlp: string;
   mmEot: string;
+  mmEotConstruction: string;
+  mmEotDlp: string;
   totalMm: string;
   usedMm: string;
   remark: string;
@@ -58,6 +60,8 @@ export const emptySubStaffForm: SubStaffFormState = {
   mmConstruction: "",
   mmDlp: "",
   mmEot: "",
+  mmEotConstruction: "",
+  mmEotDlp: "",
   totalMm: "",
   usedMm: "",
   remark: "",
@@ -95,6 +99,17 @@ export function subStaffFormFromEntry(
     mmConstruction: entry.mmConstruction ? String(entry.mmConstruction) : "",
     mmDlp: entry.mmDlp ? String(entry.mmDlp) : "",
     mmEot: entry.mmEot ? String(entry.mmEot) : "",
+    // Older records may hold only an unsplit EOT total — show it on the side the project's EOT extends.
+    mmEotConstruction: entry.mmEotConstruction
+      ? String(entry.mmEotConstruction)
+      : !entry.mmEotDlp && entry.mmEot && entry.eotAppliesTo === "CONSTRUCTION"
+        ? String(entry.mmEot)
+        : "",
+    mmEotDlp: entry.mmEotDlp
+      ? String(entry.mmEotDlp)
+      : !entry.mmEotConstruction && entry.mmEot && entry.eotAppliesTo !== "CONSTRUCTION"
+        ? String(entry.mmEot)
+        : "",
     totalMm: entry.totalMm ? String(entry.totalMm) : "",
     usedMm: entry.usedMm ? String(entry.usedMm) : "",
     remark: entry.remark,
@@ -127,9 +142,16 @@ export function applySubStaffDefaults(form: SubStaffFormState, changedKey?: keyo
       (Number(next.constructionPeriodMonths) || 0) + (Number(next.dlpMonths) || 0) + (Number(next.eotMonths) || 0);
     next = { ...next, totalPeriodMonths: String(sum) };
   }
-  if (!changedKey || changedKey === "mmConstruction" || changedKey === "mmDlp" || changedKey === "mmEot") {
-    const sum = (Number(next.mmConstruction) || 0) + (Number(next.mmDlp) || 0) + (Number(next.mmEot) || 0);
-    next = { ...next, totalMm: String(sum) };
+  if (
+    !changedKey ||
+    changedKey === "mmConstruction" ||
+    changedKey === "mmDlp" ||
+    changedKey === "mmEotConstruction" ||
+    changedKey === "mmEotDlp"
+  ) {
+    const eot = (Number(next.mmEotConstruction) || 0) + (Number(next.mmEotDlp) || 0);
+    const sum = (Number(next.mmConstruction) || 0) + (Number(next.mmDlp) || 0) + eot;
+    next = { ...next, mmEot: eot ? String(Math.round(eot * 100) / 100) : "", totalMm: String(Math.round(sum * 100) / 100) };
   }
   if (!changedKey || changedKey === "startDate" || changedKey === "totalPeriodMonths") {
     const computed = addMonthsToDateInput(next.startDate, Number(next.totalPeriodMonths) || 0);
@@ -159,7 +181,8 @@ export function subStaffFormToPayload(form: SubStaffFormState) {
     lastBilledDate: form.lastBilledDate || null,
     mmConstruction: Number(form.mmConstruction) || 0,
     mmDlp: Number(form.mmDlp) || 0,
-    mmEot: Number(form.mmEot) || 0,
+    mmEotConstruction: Number(form.mmEotConstruction) || 0,
+    mmEotDlp: Number(form.mmEotDlp) || 0,
     totalMm: Number(form.totalMm) || 0,
     usedMm: Number(form.usedMm) || 0,
     remark: form.remark.trim(),
@@ -329,7 +352,8 @@ const FIELD_GROUPS: Array<{
       { key: "rate", label: "Rate (₹ / month)", type: "number" },
       { key: "mmConstruction", label: "MM (Construction)", type: "number" },
       { key: "mmDlp", label: "MM (DLP)", type: "number" },
-      { key: "mmEot", label: "MM (EOT)", type: "number" },
+      { key: "mmEotConstruction", label: "MM (EOT – Construction)", type: "number" },
+      { key: "mmEotDlp", label: "MM (EOT – DLP)", type: "number" },
       { key: "totalMm", label: "Total MM (Auto)", type: "number" },
       { key: "usedMm", label: "Used MM", type: "number" }
     ]

@@ -14,10 +14,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChartContainer } from "@/components/ui/chart";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Download, Loader2 } from "lucide-react";
+import { Download, Loader2, UserCheck } from "lucide-react";
 import { downloadStaffDistributionReport, downloadStaffMonthlyPlanReport } from "@/lib/sub-staff-pdf";
 import { buildMonthlyBreakdown, type MonthlyBreakdownMonth } from "@/lib/sub-staff-timeline";
 import { SubStaffPlanTable } from "@/components/substaff/SubStaffPlanTable";
+import { PlacementSuggestionsPanel } from "@/components/substaff/PlacementSuggestionsPanel";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -138,6 +139,14 @@ export function StaffProfileDialog({
     [planRows, normalized]
   );
 
+  // No MM left to plan on any active site (MM used up, or every project's period is over): this person
+  // is free to be deployed elsewhere in their designation.
+  const activeMatches = matches.filter((r) => r.status === "ACTIVE");
+  const freeForDeployment =
+    activeMatches.length > 0 &&
+    (activeMatches.every((r) => r.totalMm - r.usedMm <= 0.01) ||
+      (personMonthRows.length > 0 && personMonthRows.every((r) => r.metrics.suggestedDaysPerMonth <= 0)));
+
   const thisMonthRows = useMemo(() => {
     const designationQ = designationFilter.trim().toLowerCase();
     const projectQ = projectFilter.trim().toLowerCase();
@@ -151,7 +160,7 @@ export function StaffProfileDialog({
 
   return (
     <Dialog open={Boolean(staffName)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-6xl max-h-[92vh] overflow-y-auto">
+      <DialogContent className="w-[98vw] max-w-[98vw] h-[96vh] max-h-[96vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{staffName}</DialogTitle>
           <DialogDescription>
@@ -233,6 +242,24 @@ export function StaffProfileDialog({
                 </tbody>
               </table>
             </div>
+
+            {freeForDeployment && staffName ? (
+              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 space-y-3">
+                <p className="text-sm font-semibold inline-flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+                  <UserCheck className="h-4 w-4" /> Free for deployment
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {staffName} has no MM balance left to plan on any current site (MM used up or the project period is
+                  over). Suggested open / vacated positions for the same designation:
+                </p>
+                <PlacementSuggestionsPanel
+                  queryKey={["staff-placement", staffName.trim().toLowerCase()]}
+                  personName={staffName}
+                  fetchSaved={() => api.getSavedStaffPlacement(staffName)}
+                  fetchNew={(regenerate) => api.getStaffPlacement(staffName, regenerate)}
+                />
+              </div>
+            ) : null}
 
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">

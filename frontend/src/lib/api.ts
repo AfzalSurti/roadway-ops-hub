@@ -1622,6 +1622,28 @@ export const api = {
     });
   },
 
+  /** Saved placement suggestion for anyone on the staff register — never calls the AI. */
+  getSavedStaffPlacement(staffName: string) {
+    return request<{ saved: TpiPlacementSuggestion | null }>(
+      `/sub-staff/staff-placement?staffName=${encodeURIComponent(staffName)}`
+    );
+  },
+
+  getStaffPlacement(staffName: string, regenerate = false) {
+    return request<TpiPlacementSuggestion>("/sub-staff/staff-placement", {
+      method: "POST",
+      body: JSON.stringify({ staffName, regenerate })
+    });
+  },
+
+  /** Fills an open (TO BE NAME) or vacated (Left with MM unused) position with this person. */
+  deploySubStaffToSlot(slotAssignmentId: string, staffName: string) {
+    return request<SubStaffAssignment>("/sub-staff/deploy", {
+      method: "POST",
+      body: JSON.stringify({ slotAssignmentId, staffName })
+    });
+  },
+
   getSubStaffProjectPeriods() {
     return request<SubStaffProjectPeriod[]>("/sub-staff/project-periods");
   },

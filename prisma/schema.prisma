@@ -1218,7 +1218,12 @@ model SubStaffAssignment {
   lastBilledDate           DateTime?
   mmConstruction           Float                    @default(0)
   mmDlp                    Float                    @default(0)
+  /// Total EOT man-months for this person = mmEotConstruction + mmEotDlp (kept for totals/exports).
   mmEot                    Float                    @default(0)
+  /// EOT man-months added to this person's Construction MM.
+  mmEotConstruction        Float                    @default(0)
+  /// EOT man-months added to this person's DLP MM.
+  mmEotDlp                 Float                    @default(0)
   totalMm                  Float                    @default(0)
   usedMm                   Float                    @default(0)
   remark                   String                   @default("")
