@@ -735,6 +735,24 @@ export const subStaffService = {
    * disappearing, until someone fills it (via Find open positions / Fill open slot). Skipped when the
    * project itself has no time left (fully Completed) — no need for a replacement then.
    */
+  /**
+   * The project's own end date — the one most of its active records share. A Left record's End Date is
+   * the day that person left, so anything taking over their position uses this instead.
+   */
+  async _projectEndDate(siteName: string, projectId: string | null): Promise<string | null> {
+    const rows = (await subStaffRepository.list({ status: "ACTIVE" })).filter(
+      (r) =>
+        r.endDate &&
+        (projectId ? r.projectId === projectId : r.siteName.trim().toLowerCase() === siteName.trim().toLowerCase())
+    );
+    const counts = new Map<string, number>();
+    for (const r of rows) {
+      const k = r.endDate!.toISOString();
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  },
+
   async _ensureOpenSlotForDeparture(departed: Awaited<ReturnType<typeof subStaffRepository.update>>) {
     if (!departed.designation.trim() || this._isOpenSlotName(departed.staffName)) return;
 
@@ -753,6 +771,7 @@ export const subStaffService = {
 
     const remainingMm = Math.max(0, round2(departed.totalMm - departed.usedMm));
     const departedEndDate = departed.endDate ? departed.endDate.toISOString() : null;
+    const projectEndDate = await this._projectEndDate(departed.siteName, departed.projectId);
     await this.create({
       siteName: departed.siteName,
       projectId: departed.projectId,
@@ -767,7 +786,8 @@ export const subStaffService = {
       eotAppliesTo: departed.eotAppliesTo,
       totalPeriodMonths: departed.totalPeriodMonths,
       startDate: departedEndDate ?? (departed.startDate ? departed.startDate.toISOString() : null),
-      endDate: departedEndDate,
+      // The slot lasts as long as the project, not until the day the previous person left.
+      endDate: projectEndDate ?? departedEndDate,
       totalMm: remainingMm,
       usedMm: 0,
       remark: `Open position — ${departed.staffName} left${

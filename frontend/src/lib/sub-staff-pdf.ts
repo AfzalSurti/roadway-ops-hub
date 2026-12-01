@@ -327,3 +327,147 @@ export function downloadStaffMonthlyPlanReport(
   const label = fileLabel ?? (people.length === 1 ? people[0][0].assignment.staffName : "All-Staff");
   doc.save(`Staff-Attendance-Plan-${sanitizeFilePart(label)}-${year}-${String(month).padStart(2, "0")}.pdf`);
 }
+
+type ClashEntry = { staffName: string; assignments: Array<{ id: string; siteName: string; designation: string; rate: number }> };
+
+/** What to do with one person on one site this month, from the same 30-day split the planner uses. */
+function siteVerdict(row: SubStaffPlanRow) {
+  const m = row.metrics;
+  const needed = Math.min(30, m.suggestedDaysPerMonth);
+  const given = row.recommendedDaysConstruction + row.recommendedDaysDlp;
+  if (m.currentPhase === "COMPLETED") return { needed: 0, given, verdict: "Release — project period is over" };
+  if (needed <= 0) return { needed: 0, given, verdict: "Release — no MM balance left here" };
+  if (!row.autoPlanned) return { needed, given, verdict: `Stay — confirmed at ${given.toFixed(1)} days` };
+  if (given + 0.05 >= needed) return { needed, given, verdict: "Stay — fully covered" };
+  const short = needed - given;
+  return {
+    needed,
+    given,
+    verdict: `Replace / add support — short ${short.toFixed(1)} days/month; deploy another ${row.assignment.designation || "person"} here`
+  };
+}
+
+/**
+ * Report of staff on multiple designations/sites for one month: per person, every site with what it
+ * needs, what the 30-day split can give, and whether to keep them there or bring in a replacement —
+ * plus an overall verdict per person. Built from the plan grid, so it matches the Planning tab.
+ */
+export function downloadClashReport(year: number, month: number, clashes: ClashEntry[], planRows: SubStaffPlanRow[]) {
+  if (clashes.length === 0) return;
+  const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "landscape" });
+  const monthLabel = new Date(year, month - 1, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+  const rowsById = new Map(planRows.map((r) => [r.assignment.id, r]));
+
+  const people = clashes.map((c) => {
+    const rows = c.assignments
+      .map((a) => rowsById.get(a.id))
+      .filter((r): r is SubStaffPlanRow => Boolean(r))
+      .sort((a, b) => (a.priorityRank ?? 999) - (b.priorityRank ?? 999));
+    const verdicts = rows.map((r) => ({ row: r, ...siteVerdict(r) }));
+    const needed = verdicts.reduce((s, v) => s + v.needed, 0);
+    const given = verdicts.reduce((s, v) => s + v.given, 0);
+    const short = verdicts.filter((v) => v.verdict.startsWith("Replace"));
+    const overall =
+      needed <= 0
+        ? "Free for deployment — no MM left to plan on any of these sites"
+        : short.length === 0
+          ? `Can handle all sites — needs ${needed.toFixed(1)} of 30 days`
+          : `Overloaded — needs ${needed.toFixed(1)} days/month; bring in a replacement on: ${short.map((v) => v.row.assignment.siteName).join(", ")}`;
+    return { staffName: c.staffName, verdicts, needed, given, overall, overloaded: short.length > 0, free: needed <= 0 };
+  });
+
+  const overloaded = people.filter((p) => p.overloaded).length;
+  const free = people.filter((p) => p.free).length;
+  drawHeader(doc, "Multiple Designation / Site Report", `${monthLabel} — staff working on 2 or more sites`);
+  drawSummaryStrip(
+    doc,
+    `${people.length} staff   |   ${overloaded} overloaded (replacement suggested)   |   ${free} free for deployment   |   ${people.length - overloaded - free} manageable`
+  );
+
+  // Summary: one line per person.
+  autoTable(doc, {
+    startY: 40,
+    head: [["Staff Name", "Sites", "Days Needed", "Days Planned", "Suggestion"]],
+    body: people.map((p) => [p.staffName, String(p.verdicts.length), p.needed.toFixed(1), p.given.toFixed(1), p.overall]),
+    theme: "grid",
+    margin: { left: MARGIN, right: MARGIN },
+    styles: { ...TABLE_BODY_STYLES, fontSize: 7.5 },
+    headStyles: { ...TABLE_HEAD_STYLES, fontSize: 7.5 },
+    columnStyles: {
+      0: { cellWidth: 45 },
+      1: { halign: "right", cellWidth: 14 },
+      2: { halign: "right", cellWidth: 22 },
+      3: { halign: "right", cellWidth: 22 }
+    },
+    didParseCell: (data) => {
+      if (data.section !== "body" || data.column.index !== 4) return;
+      const p = people[data.row.index];
+      data.cell.styles.textColor = p.overloaded ? [185, 28, 28] : p.free ? [4, 120, 87] : DARK;
+      data.cell.styles.fontStyle = p.overloaded || p.free ? "bold" : "normal";
+    }
+  });
+
+  // Detail: every site per person.
+  doc.addPage("a4", "landscape");
+  drawHeader(doc, "Site-wise Detail", `${monthLabel} — what each site needs and the suggestion`);
+  const body: string[][] = [];
+  for (const p of people) {
+    p.verdicts.forEach((v, i) => {
+      const m = v.row.metrics;
+      const balance = m.currentPhase === "DLP" ? m.staffBalanceMmDlp : m.staffBalanceMmConstruction;
+      body.push([
+        i === 0 ? p.staffName : "",
+        v.row.assignment.siteName,
+        v.row.assignment.designation || "-",
+        money(v.row.assignment.rate),
+        PHASE_LABEL[m.currentPhase] ?? "-",
+        balance.toFixed(2),
+        m.phaseRemainingMonths.toFixed(2),
+        v.needed.toFixed(1),
+        v.given.toFixed(1),
+        v.verdict
+      ]);
+    });
+  }
+  autoTable(doc, {
+    startY: 28,
+    head: [["Staff", "Project", "Designation", "Rate", "Phase", "Balance MM", "Months Left", "Needs (days)", "Planned (days)", "Suggestion"]],
+    body,
+    theme: "grid",
+    margin: { left: MARGIN, right: MARGIN },
+    styles: { ...TABLE_BODY_STYLES, fontSize: 7 },
+    headStyles: { ...TABLE_HEAD_STYLES, fontSize: 7 },
+    columnStyles: {
+      0: { cellWidth: 32, fontStyle: "bold" },
+      1: { cellWidth: 42 },
+      3: { halign: "right" },
+      5: { halign: "right" },
+      6: { halign: "right" },
+      7: { halign: "right" },
+      8: { halign: "right" },
+      9: { cellWidth: 70 }
+    },
+    didParseCell: (data) => {
+      if (data.section !== "body" || data.column.index !== 9) return;
+      const text = String(data.cell.raw ?? "");
+      if (text.startsWith("Replace")) data.cell.styles.textColor = [185, 28, 28];
+      else if (text.startsWith("Release")) data.cell.styles.textColor = [107, 114, 128];
+      else data.cell.styles.textColor = [4, 120, 87];
+    }
+  });
+
+  const pages = doc.getNumberOfPages();
+  for (let i = 1; i <= pages; i += 1) {
+    doc.setPage(i);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    doc.setTextColor(107, 114, 128);
+    doc.text(
+      `Days needed = balance MM / months left x 30 (max 30). Planned = this month's 30-day split across the person's sites.  ·  Generated ${formatDate(new Date().toISOString())}  ·  Page ${i} of ${pages}`,
+      pageWidth(doc) - MARGIN,
+      doc.internal.pageSize.getHeight() - 6,
+      { align: "right" }
+    );
+  }
+  doc.save(`Multiple-Designation-Report-${year}-${String(month).padStart(2, "0")}.pdf`);
+}

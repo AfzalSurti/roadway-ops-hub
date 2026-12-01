@@ -67,18 +67,23 @@ type Suggestion = {
 
 type PlacementPayload = { summary: string; suggestions: Suggestion[]; source: "ai" | "rules" };
 
-/** True when a Left person's slot has already been taken over (Replace / deploy record "Replacement for X"). */
+/**
+ * True when a Left person's position is already covered: some active record — a replacement, someone
+ * else in that designation, or the auto "TO BE NAME" slot opened when they left — holds the same
+ * project + designation. Same rule as the auto open-slot logic, so one leftover balance is never
+ * offered twice (once as the vacated row and once as its open slot).
+ */
 function isReplaced(
-  left: { siteName: string; designation: string; staffName: string },
-  active: Array<{ siteName: string; designation: string; remark: string }>
+  left: { id: string; siteName: string; projectId: string | null; designation: string },
+  active: Array<{ id: string; siteName: string; projectId: string | null; designation: string }>
 ) {
-  const marker = `replacement for ${normalizeStaffName(left.staffName)}`;
-  return active.some(
-    (r) =>
-      r.siteName.trim().toLowerCase() === left.siteName.trim().toLowerCase() &&
-      r.designation.trim().toLowerCase() === left.designation.trim().toLowerCase() &&
-      normalizeStaffName(r.remark).startsWith(marker)
-  );
+  return active.some((r) => {
+    if (r.id === left.id) return false;
+    const sameProject = left.projectId
+      ? r.projectId === left.projectId
+      : r.siteName.trim().toLowerCase() === left.siteName.trim().toLowerCase();
+    return sameProject && r.designation.trim().toLowerCase() === left.designation.trim().toLowerCase();
+  });
 }
 
 /**
@@ -475,17 +480,8 @@ export const tpiStaffService = {
     const active = await subStaffRepository.list({ status: "ACTIVE" });
     if (isReplaced(slot, active)) throw badRequest(`${slot.staffName}'s position has already been taken over.`);
     const today = new Date().toISOString().slice(0, 10);
-    // The Left record's End Date is when that person left — use the project's end date (the one most
-    // of its other records share) for whoever takes over.
-    const siteRows = (await subStaffRepository.list({ siteName: slot.siteName })).filter(
-      (r) => r.siteName.trim().toLowerCase() === slot.siteName.trim().toLowerCase() && r.status === "ACTIVE" && r.endDate
-    );
-    const endCounts = new Map<string, number>();
-    for (const r of siteRows) {
-      const k = r.endDate!.toISOString();
-      endCounts.set(k, (endCounts.get(k) ?? 0) + 1);
-    }
-    const projectEnd = [...endCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    // The Left record's End Date is when that person left — use the project's own end date instead.
+    const projectEnd = await subStaffService._projectEndDate(slot.siteName, slot.projectId);
     return subStaffService.create({
       siteName: slot.siteName,
       projectId: slot.projectId,

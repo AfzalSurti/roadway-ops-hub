@@ -133,18 +133,18 @@ export function ProjectProfileDialog({
   const totalMm = matches.reduce((s, r) => s + r.totalMm, 0);
 
   /**
-   * Replace is offered for anyone active, and for someone who has Left with MM balance still open whose
-   * position nobody has taken over yet (a takeover is recorded as "Replacement for <name>").
+   * Replace is offered for anyone active, and for someone who has Left with MM balance still open when
+   * nobody active covers that designation here yet — not a replacement, not someone else, and not the
+   * auto "TO BE NAME" slot (fill that one instead, so the balance isn't given out twice).
    */
   const canReplace = (entry: SubStaffAssignment) => {
     if (entry.status === "ACTIVE") return true;
     if (entry.totalMm - entry.usedMm <= 0.01) return false;
-    const marker = `replacement for ${entry.staffName.trim().toLowerCase()}`;
     return !matches.some(
       (r) =>
+        r.id !== entry.id &&
         r.status === "ACTIVE" &&
-        r.designation.trim().toLowerCase() === entry.designation.trim().toLowerCase() &&
-        r.remark.trim().toLowerCase().startsWith(marker)
+        r.designation.trim().toLowerCase() === entry.designation.trim().toLowerCase()
     );
   };
 

@@ -35,7 +35,7 @@ import { ProjectPeriodsPanel } from "@/components/substaff/ProjectPeriodsPanel";
 import { TpiRosterPanel } from "@/components/substaff/TpiRosterPanel";
 import { SubStaffRegisterTable } from "@/components/substaff/SubStaffRegisterTable";
 import { downloadSubStaffImportTemplate } from "@/lib/sub-staff-import";
-import { downloadSiteMonthlyPlanReport, downloadStaffMonthlyPlanReport } from "@/lib/sub-staff-pdf";
+import { downloadClashReport, downloadSiteMonthlyPlanReport, downloadStaffMonthlyPlanReport } from "@/lib/sub-staff-pdf";
 import { AlertTriangle, Download, FileUp, Loader2, Plus, RefreshCw, Sparkles, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 
@@ -239,6 +239,17 @@ export default function StaffPlanning() {
           <p className="text-sm font-semibold text-amber-700 dark:text-amber-400 inline-flex items-center gap-2">
             <AlertTriangle className="h-4 w-4" />
             {clashReport.clashCount} staff member(s) on multiple designations/sites
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="ml-2 h-7 gap-1 text-xs border-amber-500/40"
+              disabled={loadingPlan}
+              title={`Stay / replace suggestion per person and site for ${MONTH_NAMES[planMonth - 1]} ${planYear} (the month selected on the Planning tab)`}
+              onClick={() => downloadClashReport(planYear, planMonth, clashReport.clashes, planRows)}
+            >
+              <Download className="h-3.5 w-3.5" /> Report PDF ({MONTH_NAMES[planMonth - 1].slice(0, 3)} {planYear})
+            </Button>
           </p>
           <div className="mt-2 space-y-1.5 max-h-40 overflow-auto">
             {clashReport.clashes.map((clash) => (
