@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { tpiStaffRepository } from "../repositories/tpi-staff.repository.js";
 import { subStaffRepository } from "../repositories/sub-staff.repository.js";
-import { computeMetrics, normalizeStaffName, subStaffService } from "./sub-staff.service.js";
+import { computeMetrics, normalizeStaffName, remainingMmBySide, subStaffService } from "./sub-staff.service.js";
 import { badRequest, notFound } from "../utils/errors.js";
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
@@ -480,6 +480,7 @@ export const tpiStaffService = {
     const active = await subStaffRepository.list({ status: "ACTIVE" });
     if (isReplaced(slot, active)) throw badRequest(`${slot.staffName}'s position has already been taken over.`);
     const today = new Date().toISOString().slice(0, 10);
+    const left = remainingMmBySide(slot);
     // The Left record's End Date is when that person left — use the project's own end date instead.
     const projectEnd = await subStaffService._projectEndDate(slot.siteName, slot.projectId);
     return subStaffService.create({
@@ -495,13 +496,18 @@ export const tpiStaffService = {
       eotMonths: slot.eotMonths,
       eotAppliesTo: slot.eotAppliesTo,
       totalPeriodMonths: slot.totalPeriodMonths,
-      startDate: today,
+      // Start Date is the project's commencement (it drives the phase); the joining date goes in the remark.
+      startDate: slot.startDate ? slot.startDate.toISOString() : null,
       endDate: projectEnd,
       lastBilledMonth: slot.lastBilledMonth ? slot.lastBilledMonth.toISOString() : null,
       lastBilledDate: slot.lastBilledDate ? slot.lastBilledDate.toISOString() : null,
-      totalMm: balance,
+      mmConstruction: left.construction,
+      mmDlp: left.dlp,
+      mmEotConstruction: 0,
+      mmEotDlp: 0,
+      totalMm: round2(left.construction + left.dlp + left.unsplit),
       usedMm: 0,
-      remark: `Replacement for ${slot.staffName} (deployed ${today})`,
+      remark: `Replacement for ${slot.staffName} (joined ${today})`,
       status: "ACTIVE"
     });
   }

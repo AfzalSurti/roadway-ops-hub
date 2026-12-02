@@ -27,3 +27,37 @@ export function invalidateSubStaffViews(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: ["tpi-roster"] })
   ]);
 }
+
+/** True for placeholder rows ("TO BE NAME", "TBD", "Vacant") — a vacancy, not a person. */
+export function isOpenSlotName(staffName: string) {
+  const name = staffName.trim().toLowerCase();
+  return name.includes("to be name") || name.includes("tbd") || name === "vacant";
+}
+
+/**
+ * A person's still-unused MM split by side — what whoever takes over their position inherits. Same
+ * rule as the server: Used MM comes out of Construction (+ its EOT) first, then DLP (+ its EOT).
+ */
+export function remainingMmBySide(row: {
+  mmConstruction: number;
+  mmDlp: number;
+  mmEot: number;
+  mmEotConstruction?: number;
+  mmEotDlp?: number;
+  eotAppliesTo: string;
+  totalMm: number;
+  usedMm: number;
+}) {
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  const hasSplit = (row.mmEotConstruction || 0) + (row.mmEotDlp || 0) > 0;
+  const eotC = hasSplit ? row.mmEotConstruction || 0 : row.eotAppliesTo === "CONSTRUCTION" ? row.mmEot || 0 : 0;
+  const eotD = hasSplit ? row.mmEotDlp || 0 : row.eotAppliesTo === "CONSTRUCTION" ? 0 : row.mmEot || 0;
+  const consTotal = (row.mmConstruction || 0) + eotC;
+  const dlpTotal = (row.mmDlp || 0) + eotD;
+  if (consTotal + dlpTotal <= 0) return { construction: 0, dlp: 0, unsplit: Math.max(0, r2(row.totalMm - row.usedMm)) };
+  return {
+    construction: Math.max(0, r2(consTotal - row.usedMm)),
+    dlp: Math.max(0, r2(dlpTotal - Math.max(0, row.usedMm - consTotal))),
+    unsplit: 0
+  };
+}

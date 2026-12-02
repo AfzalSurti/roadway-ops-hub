@@ -23,7 +23,7 @@ import { SubStaffPlanTable } from "@/components/substaff/SubStaffPlanTable";
 import { ProjectBillingBar } from "@/components/substaff/ProjectBillingBar";
 import { SubStaffRecordDialog } from "@/components/substaff/SubStaffRecordDialog";
 import { subStaffFormFromEntry, type SubStaffFormState } from "@/components/substaff/SubStaffFormFields";
-import { invalidateSubStaffViews, toDateInput, toMonthInput } from "@/lib/sub-staff-ui";
+import { invalidateSubStaffViews, isOpenSlotName, toDateInput, toMonthInput } from "@/lib/sub-staff-ui";
 import type { ProjectOption } from "@/components/substaff/SubStaffFormFields";
 
 const MONTH_NAMES = [
@@ -133,18 +133,20 @@ export function ProjectProfileDialog({
   const totalMm = matches.reduce((s, r) => s + r.totalMm, 0);
 
   /**
-   * Replace is offered for anyone active, and for someone who has Left with MM balance still open when
-   * nobody active covers that designation here yet — not a replacement, not someone else, and not the
-   * auto "TO BE NAME" slot (fill that one instead, so the balance isn't given out twice).
+   * Replace is offered for anyone active, and for someone who has Left with MM still unused until a
+   * named person has actually taken over their position ("Replacement for <name>"). If an open
+   * "TO BE NAME" slot was opened for them, Replace fills that slot instead of adding a second record.
    */
   const canReplace = (entry: SubStaffAssignment) => {
     if (entry.status === "ACTIVE") return true;
     if (entry.totalMm - entry.usedMm <= 0.01) return false;
+    const marker = `replacement for ${entry.staffName.trim().toLowerCase()}`;
     return !matches.some(
       (r) =>
-        r.id !== entry.id &&
         r.status === "ACTIVE" &&
-        r.designation.trim().toLowerCase() === entry.designation.trim().toLowerCase()
+        !isOpenSlotName(r.staffName) &&
+        r.designation.trim().toLowerCase() === entry.designation.trim().toLowerCase() &&
+        r.remark.trim().toLowerCase().startsWith(marker)
     );
   };
 

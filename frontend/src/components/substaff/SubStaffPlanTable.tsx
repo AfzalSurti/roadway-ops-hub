@@ -131,6 +131,12 @@ export function SubStaffPlanTable({
                   <tr className={isOpen ? "" : "border-b border-border/10 last:border-0"}>
                     <td className="p-2">
                       {renderFirstColumn(row)}
+                      {row.assignment.status === "LEFT" ? (
+                        <div className="text-[11px] text-amber-700 dark:text-amber-400 mt-0.5">
+                          {row.assignment.staffName} left — days planned for the {row.assignment.designation || "designation"},
+                          for whoever is deployed
+                        </div>
+                      ) : null}
                       {completed && onFindOpenPositions ? (
                         <Button
                           type="button"

@@ -330,6 +330,20 @@ export function downloadStaffMonthlyPlanReport(
 
 type ClashEntry = { staffName: string; assignments: Array<{ id: string; siteName: string; designation: string; rate: number }> };
 
+const isVacantRow = (r: SubStaffPlanRow) => {
+  const n = r.assignment.staffName.trim().toLowerCase();
+  return r.assignment.status === "LEFT" || n.includes("to be name") || n.includes("tbd") || n === "vacant";
+};
+
+/** Loose designation match: same words ignoring case/spacing/punctuation, or one contained in the other. */
+function sameDesignation(a: string, b: string) {
+  const norm = (v: string) => v.toLowerCase().replace(/[^a-z]+/g, " ").trim();
+  const x = norm(a);
+  const y = norm(b);
+  if (!x || !y) return false;
+  return x === y || x.includes(y) || y.includes(x);
+}
+
 /** What to do with one person on one site this month, from the same 30-day split the planner uses. */
 function siteVerdict(row: SubStaffPlanRow) {
   const m = row.metrics;
@@ -348,9 +362,11 @@ function siteVerdict(row: SubStaffPlanRow) {
 }
 
 /**
- * Report of staff on multiple designations/sites for one month: per person, every site with what it
- * needs, what the 30-day split can give, and whether to keep them there or bring in a replacement —
- * plus an overall verdict per person. Built from the plan grid, so it matches the Planning tab.
+ * Report of staff on multiple designations/sites for one month: per person, their designation(s),
+ * every site with what it needs vs what the 30-day split can give, and whether to keep them there or
+ * bring in a replacement. Free people (no MM left to plan) are pointed at open positions in their
+ * designation that need days; overloaded sites name a free person who could take over. Built from the
+ * plan grid, so it matches the Planning tab.
  */
 export function downloadClashReport(year: number, month: number, clashes: ClashEntry[], planRows: SubStaffPlanRow[]) {
   if (clashes.length === 0) return;
@@ -358,50 +374,101 @@ export function downloadClashReport(year: number, month: number, clashes: ClashE
   const monthLabel = new Date(year, month - 1, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
   const rowsById = new Map(planRows.map((r) => [r.assignment.id, r]));
 
+  // Open positions that need attendance this month (TO BE NAME rows and Left people's still-needed posts).
+  const openPositions = planRows
+    .filter(isVacantRow)
+    .map((r) => ({ row: r, needed: Math.min(30, r.metrics.suggestedDaysPerMonth) }))
+    .filter((o) => o.needed > 0 && o.row.metrics.currentPhase !== "COMPLETED")
+    .sort((a, b) => a.row.metrics.phaseRemainingMonths - b.row.metrics.phaseRemainingMonths || b.needed - a.needed);
+
   const people = clashes.map((c) => {
     const rows = c.assignments
       .map((a) => rowsById.get(a.id))
       .filter((r): r is SubStaffPlanRow => Boolean(r))
       .sort((a, b) => (a.priorityRank ?? 999) - (b.priorityRank ?? 999));
+    const designations = [...new Set(c.assignments.map((a) => a.designation).filter(Boolean))];
     const verdicts = rows.map((r) => ({ row: r, ...siteVerdict(r) }));
     const needed = verdicts.reduce((s, v) => s + v.needed, 0);
     const given = verdicts.reduce((s, v) => s + v.given, 0);
-    const short = verdicts.filter((v) => v.verdict.startsWith("Replace"));
-    const overall =
-      needed <= 0
-        ? "Free for deployment — no MM left to plan on any of these sites"
-        : short.length === 0
-          ? `Can handle all sites — needs ${needed.toFixed(1)} of 30 days`
-          : `Overloaded — needs ${needed.toFixed(1)} days/month; bring in a replacement on: ${short.map((v) => v.row.assignment.siteName).join(", ")}`;
-    return { staffName: c.staffName, verdicts, needed, given, overall, overloaded: short.length > 0, free: needed <= 0 };
+    const spare = Math.max(0, 30 - given);
+    return { staffName: c.staffName, designations, verdicts, needed, given, spare, free: needed <= 0 };
   });
 
-  const overloaded = people.filter((p) => p.overloaded).length;
-  const free = people.filter((p) => p.free).length;
+  // Free people (or anyone with spare days) who could fill a gap in a given designation.
+  const availableFor = (designation: string, exclude: string) =>
+    people
+      .filter((p) => p.staffName !== exclude && (p.free || p.spare >= 10) && p.designations.some((d) => sameDesignation(d, designation)))
+      .sort((a, b) => b.spare - a.spare)
+      .map((p) => (p.free ? `${p.staffName} (free)` : `${p.staffName} (${p.spare.toFixed(0)} days spare)`));
+
+  const deployIdeas = (designations: string[], days: number) => {
+    let budget = days;
+    const ideas: string[] = [];
+    for (const o of openPositions) {
+      if (budget <= 0 || ideas.length >= 3) break;
+      if (!designations.some((d) => sameDesignation(d, o.row.assignment.designation))) continue;
+      const take = Math.min(budget, o.needed);
+      ideas.push(`${o.row.assignment.siteName} (${o.row.assignment.designation}, ${take.toFixed(1)} days)`);
+      budget -= take;
+    }
+    return ideas;
+  };
+
+  const summary = people.map((p) => {
+    const short = p.verdicts.filter((v) => v.verdict.startsWith("Replace"));
+    let suggestion: string;
+    if (p.free) {
+      const ideas = deployIdeas(p.designations, 30);
+      suggestion = ideas.length
+        ? `Free for deployment — deploy to: ${ideas.join("; ")}`
+        : "Free for deployment — no open position in this designation needs days right now";
+    } else if (short.length) {
+      const helpers = availableFor(short[0].row.assignment.designation, p.staffName);
+      suggestion =
+        `Overloaded — needs ${p.needed.toFixed(1)} days/month; bring in a replacement on: ${short.map((v) => v.row.assignment.siteName).join(", ")}` +
+        (helpers.length ? `. Available: ${helpers.slice(0, 3).join(", ")}` : "");
+    } else {
+      const ideas = p.spare >= 10 ? deployIdeas(p.designations, p.spare) : [];
+      suggestion =
+        `Can handle all sites — needs ${p.needed.toFixed(1)} of 30 days` +
+        (ideas.length ? `; ${p.spare.toFixed(0)} days spare could go to: ${ideas.join("; ")}` : "");
+    }
+    return { ...p, suggestion, overloaded: short.length > 0 };
+  });
+
+  const overloaded = summary.filter((p) => p.overloaded).length;
+  const free = summary.filter((p) => p.free).length;
   drawHeader(doc, "Multiple Designation / Site Report", `${monthLabel} — staff working on 2 or more sites`);
   drawSummaryStrip(
     doc,
-    `${people.length} staff   |   ${overloaded} overloaded (replacement suggested)   |   ${free} free for deployment   |   ${people.length - overloaded - free} manageable`
+    `${summary.length} staff   |   ${overloaded} overloaded (replacement suggested)   |   ${free} free for deployment   |   ${summary.length - overloaded - free} manageable   |   ${openPositions.length} open positions needing staff`
   );
 
-  // Summary: one line per person.
   autoTable(doc, {
     startY: 40,
-    head: [["Staff Name", "Sites", "Days Needed", "Days Planned", "Suggestion"]],
-    body: people.map((p) => [p.staffName, String(p.verdicts.length), p.needed.toFixed(1), p.given.toFixed(1), p.overall]),
+    head: [["Staff Name", "Designation", "Sites", "Days Needed", "Days Planned", "Suggestion"]],
+    body: summary.map((p) => [
+      p.staffName,
+      p.designations.join(", ") || "-",
+      String(p.verdicts.length),
+      p.needed.toFixed(1),
+      p.given.toFixed(1),
+      p.suggestion
+    ]),
     theme: "grid",
     margin: { left: MARGIN, right: MARGIN },
     styles: { ...TABLE_BODY_STYLES, fontSize: 7.5 },
     headStyles: { ...TABLE_HEAD_STYLES, fontSize: 7.5 },
     columnStyles: {
-      0: { cellWidth: 45 },
-      1: { halign: "right", cellWidth: 14 },
-      2: { halign: "right", cellWidth: 22 },
-      3: { halign: "right", cellWidth: 22 }
+      0: { cellWidth: 40 },
+      1: { cellWidth: 40 },
+      2: { halign: "right", cellWidth: 12 },
+      3: { halign: "right", cellWidth: 18 },
+      4: { halign: "right", cellWidth: 18 }
     },
     didParseCell: (data) => {
-      if (data.section !== "body" || data.column.index !== 4) return;
-      const p = people[data.row.index];
+      if (data.section !== "body" || data.column.index !== 5) return;
+      const p = summary[data.row.index];
       data.cell.styles.textColor = p.overloaded ? [185, 28, 28] : p.free ? [4, 120, 87] : DARK;
       data.cell.styles.fontStyle = p.overloaded || p.free ? "bold" : "normal";
     }
@@ -411,10 +478,15 @@ export function downloadClashReport(year: number, month: number, clashes: ClashE
   doc.addPage("a4", "landscape");
   drawHeader(doc, "Site-wise Detail", `${monthLabel} — what each site needs and the suggestion`);
   const body: string[][] = [];
-  for (const p of people) {
+  for (const p of summary) {
     p.verdicts.forEach((v, i) => {
       const m = v.row.metrics;
       const balance = m.currentPhase === "DLP" ? m.staffBalanceMmDlp : m.staffBalanceMmConstruction;
+      let verdict = v.verdict;
+      if (verdict.startsWith("Replace")) {
+        const helpers = availableFor(v.row.assignment.designation, p.staffName);
+        if (helpers.length) verdict += ` — available: ${helpers.slice(0, 2).join(", ")}`;
+      }
       body.push([
         i === 0 ? p.staffName : "",
         v.row.assignment.siteName,
@@ -425,7 +497,7 @@ export function downloadClashReport(year: number, month: number, clashes: ClashE
         m.phaseRemainingMonths.toFixed(2),
         v.needed.toFixed(1),
         v.given.toFixed(1),
-        v.verdict
+        verdict
       ]);
     });
   }
@@ -445,7 +517,7 @@ export function downloadClashReport(year: number, month: number, clashes: ClashE
       6: { halign: "right" },
       7: { halign: "right" },
       8: { halign: "right" },
-      9: { cellWidth: 70 }
+      9: { cellWidth: 72 }
     },
     didParseCell: (data) => {
       if (data.section !== "body" || data.column.index !== 9) return;
@@ -455,6 +527,36 @@ export function downloadClashReport(year: number, month: number, clashes: ClashE
       else data.cell.styles.textColor = [4, 120, 87];
     }
   });
+
+  // Open positions still needing someone, with who could fill them.
+  if (openPositions.length) {
+    doc.addPage("a4", "landscape");
+    drawHeader(doc, "Open Positions Needing Staff", `${monthLabel} — vacant designations that still need attendance`);
+    autoTable(doc, {
+      startY: 28,
+      head: [["Project", "Designation", "Status", "Phase", "Balance MM", "Months Left", "Needs (days)", "Available staff (same designation)"]],
+      body: openPositions.map((o) => {
+        const m = o.row.metrics;
+        const balance = m.currentPhase === "DLP" ? m.staffBalanceMmDlp : m.staffBalanceMmConstruction;
+        const helpers = availableFor(o.row.assignment.designation, "");
+        return [
+          o.row.assignment.siteName,
+          o.row.assignment.designation || "-",
+          o.row.assignment.status === "LEFT" ? `${o.row.assignment.staffName} left` : "To be named",
+          PHASE_LABEL[m.currentPhase] ?? "-",
+          balance.toFixed(2),
+          m.phaseRemainingMonths.toFixed(2),
+          o.needed.toFixed(1),
+          helpers.slice(0, 4).join(", ") || "None free in this designation — new deployment needed"
+        ];
+      }),
+      theme: "grid",
+      margin: { left: MARGIN, right: MARGIN },
+      styles: { ...TABLE_BODY_STYLES, fontSize: 7 },
+      headStyles: { ...TABLE_HEAD_STYLES, fontSize: 7 },
+      columnStyles: { 0: { cellWidth: 48 }, 4: { halign: "right" }, 5: { halign: "right" }, 6: { halign: "right" }, 7: { cellWidth: 80 } }
+    });
+  }
 
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i += 1) {

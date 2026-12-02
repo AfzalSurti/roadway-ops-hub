@@ -111,6 +111,34 @@ function resolveEotSplit(
   return out;
 }
 
+/**
+ * A person's still-unused MM split by side — what whoever takes over their position inherits. Used MM
+ * is drawn from Construction (+ its EOT) first, the rest from DLP (+ its EOT), as in computeMetrics.
+ */
+export function remainingMmBySide(row: {
+  mmConstruction: number;
+  mmDlp: number;
+  mmEot: number;
+  mmEotConstruction?: number;
+  mmEotDlp?: number;
+  eotAppliesTo: string;
+  totalMm: number;
+  usedMm: number;
+}) {
+  const hasSplit = (row.mmEotConstruction || 0) + (row.mmEotDlp || 0) > 0;
+  const eotC = hasSplit ? row.mmEotConstruction || 0 : row.eotAppliesTo === "CONSTRUCTION" ? row.mmEot || 0 : 0;
+  const eotD = hasSplit ? row.mmEotDlp || 0 : row.eotAppliesTo === "CONSTRUCTION" ? 0 : row.mmEot || 0;
+  const consTotal = (row.mmConstruction || 0) + eotC;
+  const dlpTotal = (row.mmDlp || 0) + eotD;
+  if (consTotal + dlpTotal <= 0) {
+    // Only a total MM was ever entered — there's no side to split by.
+    return { construction: 0, dlp: 0, unsplit: Math.max(0, round2((row.totalMm || 0) - (row.usedMm || 0))) };
+  }
+  const construction = Math.max(0, round2(consTotal - row.usedMm));
+  const dlp = Math.max(0, round2(dlpTotal - Math.max(0, row.usedMm - consTotal)));
+  return { construction, dlp, unsplit: 0 };
+}
+
 function normalizeNumbers(fields: AssignmentFields) {
   const out: Record<string, number> = {};
   for (const key of NUMERIC_FIELDS) {
@@ -301,8 +329,17 @@ export function computeMetrics(
   const hasSplit = (assignment.mmEotConstruction || 0) + (assignment.mmEotDlp || 0) > 0;
   const eotMmConstruction = hasSplit ? assignment.mmEotConstruction || 0 : eotOnConstruction ? assignment.mmEot || 0 : 0;
   const eotMmDlp = hasSplit ? assignment.mmEotDlp || 0 : eotOnConstruction ? 0 : assignment.mmEot || 0;
-  const mmConstructionTotal = (assignment.mmConstruction || 0) + eotMmConstruction;
-  const mmDlpTotal = (assignment.mmDlp || 0) + eotMmDlp;
+  let mmConstructionTotal = (assignment.mmConstruction || 0) + eotMmConstruction;
+  let mmDlpTotal = (assignment.mmDlp || 0) + eotMmDlp;
+  // Only a Total MM entered (no Construction / DLP split, e.g. an open slot carrying a leftover
+  // balance): count it on the side the project is in now, so its days aren't stuck at 0.
+  if (mmConstructionTotal + mmDlpTotal <= 0 && (assignment.totalMm || 0) > 0) {
+    if (billedMonthsTotal < constructionPeriodMonths || constructionPeriodMonths + dlpWindowMonths <= 0) {
+      mmConstructionTotal = assignment.totalMm;
+    } else {
+      mmDlpTotal = assignment.totalMm;
+    }
+  }
   const usedMmDlp = Math.max(0, assignment.usedMm - mmConstructionTotal);
   const rawStaffBalanceMmConstruction = round2(mmConstructionTotal - assignment.usedMm);
   const staffBalanceMmDlp = round2(mmDlpTotal - usedMmDlp);
@@ -558,10 +595,21 @@ export function allocatePersonMonth(group: PlanSourceRow[], year: number, month:
   return result;
 }
 
-function groupByStaff<T extends { id: string; staffName: string }>(rows: T[]) {
+function isOpenSlotStaffName(staffName: string) {
+  const name = staffName.trim().toLowerCase();
+  return name.includes("to be name") || name.includes("tbd") || name === "vacant";
+}
+
+/**
+ * One group per real person, so their days across sites share one 30-day month. Vacant positions —
+ * "TO BE NAME" rows and Left people whose designation is still needed — are not people: each one is
+ * its own group with its own month, otherwise every vacancy across all projects would share 30 days.
+ */
+function groupByStaff<T extends { id: string; staffName: string; status?: string }>(rows: T[]) {
   const byName = new Map<string, T[]>();
   for (const row of rows) {
-    const key = row.staffName.trim().toLowerCase() || row.id;
+    const vacant = row.status === "LEFT" || isOpenSlotStaffName(row.staffName);
+    const key = vacant ? `vacant:${row.id}` : row.staffName.trim().toLowerCase() || row.id;
     const list = byName.get(key) ?? [];
     list.push(row);
     byName.set(key, list);
@@ -769,7 +817,7 @@ export const subStaffService = {
     });
     if (stillCovered) return;
 
-    const remainingMm = Math.max(0, round2(departed.totalMm - departed.usedMm));
+    const left = remainingMmBySide(departed);
     const departedEndDate = departed.endDate ? departed.endDate.toISOString() : null;
     const projectEndDate = await this._projectEndDate(departed.siteName, departed.projectId);
     await this.create({
@@ -785,10 +833,17 @@ export const subStaffService = {
       eotMonths: departed.eotMonths,
       eotAppliesTo: departed.eotAppliesTo,
       totalPeriodMonths: departed.totalPeriodMonths,
-      startDate: departedEndDate ?? (departed.startDate ? departed.startDate.toISOString() : null),
-      // The slot lasts as long as the project, not until the day the previous person left.
+      // Start Date is the project's commencement — it drives the phase and remaining months — so the
+      // slot keeps the project's dates, not the day the previous person left.
+      startDate: departed.startDate ? departed.startDate.toISOString() : null,
+      lastBilledMonth: departed.lastBilledMonth ? departed.lastBilledMonth.toISOString() : null,
+      lastBilledDate: departed.lastBilledDate ? departed.lastBilledDate.toISOString() : null,
       endDate: projectEndDate ?? departedEndDate,
-      totalMm: remainingMm,
+      mmConstruction: left.construction,
+      mmDlp: left.dlp,
+      mmEotConstruction: 0,
+      mmEotDlp: 0,
+      totalMm: round2(left.construction + left.dlp + left.unsplit),
       usedMm: 0,
       remark: `Open position — ${departed.staffName} left${
         departedEndDate ? ` on ${departedEndDate.slice(0, 10)}` : ""
@@ -809,6 +864,7 @@ export const subStaffService = {
     const byName = new Map<string, typeof assignments>();
     for (const row of assignments) {
       if (isFullTimeDesignation(row.designation)) continue; // full-time on every project — not a clash
+      if (isOpenSlotStaffName(row.staffName)) continue; // "TO BE NAME" is a vacancy, not a staff member
       const key = row.staffName.trim().toLowerCase();
       if (!key) continue;
       const list = byName.get(key) ?? [];
@@ -1088,13 +1144,34 @@ export const subStaffService = {
   },
 
   /**
+   * What the monthly plan covers: every active assignment, plus Left people whose position is still
+   * needed — MM balance unused, project not over, and nobody active (a replacement or an open slot)
+   * holding that designation on the project. Their days are planned for the designation, so the
+   * attendance is there for whoever gets deployed.
+   */
+  async _planAssignments(asOf: Date) {
+    const all = await subStaffRepository.list({});
+    const active = all.filter((r) => r.status === "ACTIVE");
+    const openLeft = all.filter((r) => {
+      if (r.status !== "LEFT" || isOpenSlotStaffName(r.staffName)) return false;
+      if (r.totalMm - r.usedMm <= 0.01) return false;
+      if (computeMetrics(r, asOf).currentPhase === "COMPLETED") return false;
+      return !active.some((a) => {
+        const sameProject = r.projectId ? a.projectId === r.projectId : a.siteName.trim().toLowerCase() === r.siteName.trim().toLowerCase();
+        return sameProject && a.designation.trim().toLowerCase() === r.designation.trim().toLowerCase();
+      });
+    });
+    return [...active, ...openLeft];
+  },
+
+  /**
    * Auto-generates (or refreshes) this month's planned days for every active assignment, grouped by
    * staff member so one person's days across all their sites never exceed a 30-day month — see
    * allocatePersonMonth for the phase and priority rules. Confirmed rows are left untouched.
    */
   async generatePlan(year: number, month: number) {
     const asOf = new Date(Date.UTC(year, month - 1, 1, 12, 0, 0));
-    const assignments = await subStaffRepository.list({ status: "ACTIVE" });
+    const assignments = await this._planAssignments(asOf);
 
     const writes: Array<Promise<unknown>> = [];
     for (const group of groupByStaff(assignments)) {
@@ -1307,7 +1384,7 @@ export const subStaffService = {
    * plus the recommended split and a plain-language explanation of how it was worked out. */
   async getPlanGrid(year: number, month: number) {
     const asOf = new Date(Date.UTC(year, month - 1, 1, 12, 0, 0));
-    const assignments = await subStaffRepository.list({ status: "ACTIVE" });
+    const assignments = await this._planAssignments(asOf);
     const allocations = new Map<string, PlanAllocation>();
     for (const group of groupByStaff(assignments)) {
       for (const [id, allocation] of allocatePersonMonth(group, year, month, asOf)) allocations.set(id, allocation);

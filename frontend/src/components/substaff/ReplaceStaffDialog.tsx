@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { SubStaffAssignment } from "@/lib/domain";
+import { invalidateSubStaffViews, isOpenSlotName, remainingMmBySide } from "@/lib/sub-staff-ui";
 import {
   SubStaffFormFields,
   emptySubStaffForm,
@@ -75,12 +76,30 @@ export function ReplaceStaffDialog({
   const projectEndDate =
     periods.find((p) => p.siteName.trim().toLowerCase() === assignment?.siteName.trim().toLowerCase())?.endDate ?? null;
 
+  // If an open "TO BE NAME" slot was auto-opened for this Left person's position, the new person fills
+  // that slot rather than creating a second record for the same leftover MM.
+  const { data: siteRows = [] } = useQuery({
+    queryKey: ["sub-staff-project-profile", assignment?.siteName ?? ""],
+    queryFn: () => api.getSubStaffAssignments({ siteName: assignment?.siteName }),
+    enabled: alreadyLeft
+  });
+  const openSlot = alreadyLeft
+    ? siteRows.find(
+        (r) =>
+          r.status === "ACTIVE" &&
+          isOpenSlotName(r.staffName) &&
+          r.siteName.trim().toLowerCase() === assignment?.siteName.trim().toLowerCase() &&
+          r.designation.trim().toLowerCase() === assignment?.designation.trim().toLowerCase()
+      )
+    : undefined;
+
   useEffect(() => {
     if (!assignment) return;
     const leftOn = assignment.status === "LEFT" ? toDateInput(assignment.endDate) : "";
     const defaultLastDay = leftOn || todayInput();
     setLastDay(defaultLastDay);
-    const remainingMm = round2(assignment.totalMm - assignment.usedMm);
+    const left = remainingMmBySide(assignment);
+    const joinDate = leftOn && addOneDay(leftOn) < todayInput() ? todayInput() : addOneDay(defaultLastDay);
     setNewForm({
       ...emptySubStaffForm,
       projectId: assignment.projectId || "",
@@ -93,12 +112,16 @@ export function ReplaceStaffDialog({
       dlpMonths: assignment.dlpMonths ? String(assignment.dlpMonths) : "",
       eotMonths: assignment.eotMonths ? String(assignment.eotMonths) : "",
       totalPeriodMonths: assignment.totalPeriodMonths ? String(assignment.totalPeriodMonths) : "",
-      // A position vacated in the past is taken over from today.
-      startDate: leftOn && addOneDay(leftOn) < todayInput() ? todayInput() : addOneDay(defaultLastDay),
+      // Start Date is the project's commencement — it drives the phase and remaining months — so the
+      // new person keeps it; their joining date is recorded in the remark.
+      startDate: toDateInput(assignment.startDate),
       endDate: toDateInput(assignment.status === "LEFT" ? projectEndDate : assignment.endDate),
-      totalMm: remainingMm > 0 ? String(remainingMm) : "",
+      // The unused balance carries over on the same sides (Construction / DLP).
+      mmConstruction: left.construction ? String(left.construction) : "",
+      mmDlp: left.dlp ? String(left.dlp) : "",
+      totalMm: String(round2(left.construction + left.dlp + left.unsplit)),
       usedMm: "0",
-      remark: `Replacement for ${assignment.staffName} (left ${defaultLastDay})`,
+      remark: `Replacement for ${assignment.staffName} (left ${defaultLastDay}, joined ${joinDate})`,
       eotAppliesTo: assignment.eotAppliesTo,
       clientCategory: assignment.clientCategory,
       lastBilledMonth: toDateInput(assignment.lastBilledMonth),
@@ -116,17 +139,16 @@ export function ReplaceStaffDialog({
           skipOpenSlotAutoCreate: true
         });
       }
-      await api.createSubStaffAssignment(subStaffFormToPayload(newForm));
+      if (openSlot) await api.updateSubStaffAssignment(openSlot.id, subStaffFormToPayload(newForm));
+      else await api.createSubStaffAssignment(subStaffFormToPayload(newForm));
     },
     onSuccess: async () => {
-      toast.success("Replacement recorded — the previous assignment is kept as history");
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["sub-staff-assignments"] }),
-        queryClient.invalidateQueries({ queryKey: ["sub-staff-clashes"] }),
-        queryClient.invalidateQueries({ queryKey: ["sub-staff-project-profile"] }),
-        queryClient.invalidateQueries({ queryKey: ["sub-staff-profile"] }),
-        queryClient.invalidateQueries({ queryKey: ["sub-staff-plan"] })
-      ]);
+      toast.success(
+        openSlot
+          ? "Replacement recorded — the open position has been filled"
+          : "Replacement recorded — the previous assignment is kept as history"
+      );
+      await invalidateSubStaffViews(queryClient);
       onClose();
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Could not record the replacement")
@@ -160,7 +182,10 @@ export function ReplaceStaffDialog({
               onChange={(e) => {
                 const value = e.target.value;
                 setLastDay(value);
-                setNewForm((prev) => applySubStaffDefaults({ ...prev, startDate: addOneDay(value) }, "startDate"));
+                setNewForm((prev) => ({
+                  ...prev,
+                  remark: `Replacement for ${assignment?.staffName} (left ${value}, joined ${addOneDay(value)})`
+                }));
               }}
               className="w-full max-w-[220px] px-3 py-2 rounded-xl bg-secondary/50 border border-border/50 text-sm"
             />

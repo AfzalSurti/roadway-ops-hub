@@ -34,6 +34,7 @@ import { DataCleanupDialog } from "@/components/substaff/DataCleanupDialog";
 import { ProjectPeriodsPanel } from "@/components/substaff/ProjectPeriodsPanel";
 import { TpiRosterPanel } from "@/components/substaff/TpiRosterPanel";
 import { SubStaffRegisterTable } from "@/components/substaff/SubStaffRegisterTable";
+import { isOpenSlotName } from "@/lib/sub-staff-ui";
 import { downloadSubStaffImportTemplate } from "@/lib/sub-staff-import";
 import { downloadClashReport, downloadSiteMonthlyPlanReport, downloadStaffMonthlyPlanReport } from "@/lib/sub-staff-pdf";
 import { AlertTriangle, Download, FileUp, Loader2, Plus, RefreshCw, Sparkles, Trash2, Users } from "lucide-react";
@@ -212,12 +213,23 @@ export default function StaffPlanning() {
       if (designationQ && !row.assignment.designation.toLowerCase().includes(designationQ)) continue;
       if (projectQ && !row.assignment.siteName.toLowerCase().includes(projectQ)) continue;
       if (planCategoryFilter !== "ALL" && row.assignment.clientCategory !== planCategoryFilter) continue;
-      const key = row.assignment.staffName.trim().toLowerCase() || row.assignment.id;
+      // A vacant position (TO BE NAME, or someone Left whose designation is still needed) is not a
+      // person — each gets its own card and its own month, like the server plans it.
+      const vacant = row.assignment.status === "LEFT" || isOpenSlotName(row.assignment.staffName);
+      const key = vacant ? `vacant:${row.assignment.id}` : row.assignment.staffName.trim().toLowerCase() || row.assignment.id;
       const list = groups.get(key) ?? [];
       list.push(row);
       groups.set(key, list);
     }
-    return [...groups.values()].sort((a, b) => a[0].assignment.staffName.localeCompare(b[0].assignment.staffName));
+    const isVacantGroup = (g: typeof planRows) =>
+      g[0].assignment.status === "LEFT" || isOpenSlotName(g[0].assignment.staffName);
+    return [...groups.values()].sort((a, b) => {
+      // Real people first, then open positions grouped by project.
+      if (isVacantGroup(a) !== isVacantGroup(b)) return isVacantGroup(a) ? 1 : -1;
+      return isVacantGroup(a)
+        ? a[0].assignment.siteName.localeCompare(b[0].assignment.siteName)
+        : a[0].assignment.staffName.localeCompare(b[0].assignment.staffName);
+    });
   }, [planRows, planSearchName, planSearchDesignation, planSearchProject, planCategoryFilter]);
 
   const yearOptions = Array.from({ length: 6 }, (_, i) => now.getFullYear() - 1 + i);
@@ -488,17 +500,33 @@ export default function StaffPlanning() {
               <div className="space-y-4">
                 {planByPerson.map((rows) => {
                   const staffName = rows[0].assignment.staffName;
+                  const first = rows[0].assignment;
+                  const vacant = first.status === "LEFT" || isOpenSlotName(staffName);
                   const totalDays = rows.reduce((s, r) => s + r.plannedDaysConstruction + r.plannedDaysDlp, 0);
                   return (
-                    <div key={staffName} className="rounded-xl border border-border/40 overflow-hidden">
+                    <div
+                      key={vacant ? first.id : staffName}
+                      className={`rounded-xl border overflow-hidden ${vacant ? "border-amber-500/40" : "border-border/40"}`}
+                    >
                       <div className="px-4 py-2.5 bg-secondary/20 flex items-center justify-between gap-3">
-                        <button
-                          type="button"
-                          className="font-medium text-sm underline underline-offset-2 hover:text-primary"
-                          onClick={() => setProfileStaffName(staffName)}
-                        >
-                          {staffName}
-                        </button>
+                        {vacant ? (
+                          <span className="text-sm">
+                            <span className="font-medium">Open position — {first.designation || "—"}</span>
+                            <span className="text-muted-foreground">
+                              {" "}
+                              @ {first.siteName}
+                              {first.status === "LEFT" ? ` · ${staffName} left, MM still to be used` : " · to be deployed"}
+                            </span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="font-medium text-sm underline underline-offset-2 hover:text-primary"
+                            onClick={() => setProfileStaffName(staffName)}
+                          >
+                            {staffName}
+                          </button>
+                        )}
                         <span className="inline-flex items-center gap-2">
                           <Badge variant={totalDays > 30 ? "destructive" : "secondary"}>
                             {totalDays.toFixed(1)} / 30 days this month
@@ -514,10 +542,16 @@ export default function StaffPlanning() {
                                 planYear,
                                 planMonth,
                                 // all of this person's sites, even ones hidden by the project/designation filters
+                                // (an open position is just its own row)
                                 [
-                                  planRows.filter(
-                                    (r) => r.assignment.staffName.trim().toLowerCase() === staffName.trim().toLowerCase()
-                                  )
+                                  vacant
+                                    ? rows
+                                    : planRows.filter(
+                                        (r) =>
+                                          !isOpenSlotName(r.assignment.staffName) &&
+                                          r.assignment.status !== "LEFT" &&
+                                          r.assignment.staffName.trim().toLowerCase() === staffName.trim().toLowerCase()
+                                      )
                                 ]
                               )
                             }
