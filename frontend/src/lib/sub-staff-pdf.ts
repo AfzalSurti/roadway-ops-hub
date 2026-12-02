@@ -394,44 +394,85 @@ export function downloadClashReport(year: number, month: number, clashes: ClashE
     return { staffName: c.staffName, designations, verdicts, needed, given, spare, free: needed <= 0 };
   });
 
-  // Free people (or anyone with spare days) who could fill a gap in a given designation.
-  const availableFor = (designation: string, exclude: string) =>
-    people
-      .filter((p) => p.staffName !== exclude && (p.free || p.spare >= 10) && p.designations.some((d) => sameDesignation(d, designation)))
-      .sort((a, b) => b.spare - a.spare)
-      .map((p) => (p.free ? `${p.staffName} (free)` : `${p.staffName} (${p.spare.toFixed(0)} days spare)`));
+  // Every place that needs days this month: open positions (vacant / Left posts) and the shortfall on
+  // overloaded people's sites. Free staff — and anyone with 10+ spare days — are matched to these by
+  // designation, most urgent first (fewest months left, then most days needed). Each target's need is
+  // drawn down as it's handed out, so two people are never sent to cover the same days.
+  type Target = { key: string; siteName: string; designation: string; monthsLeft: number; need: number; kind: "open" | "short"; for?: string };
+  const targets: Target[] = [
+    ...openPositions.map((o) => ({
+      key: `open:${o.row.assignment.id}`,
+      siteName: o.row.assignment.siteName,
+      designation: o.row.assignment.designation,
+      monthsLeft: o.row.metrics.phaseRemainingMonths,
+      need: o.needed,
+      kind: "open" as const
+    })),
+    ...people.flatMap((p) =>
+      p.verdicts
+        .filter((v) => v.verdict.startsWith("Replace"))
+        .map((v) => ({
+          key: `short:${v.row.assignment.id}`,
+          siteName: v.row.assignment.siteName,
+          designation: v.row.assignment.designation,
+          monthsLeft: v.row.metrics.phaseRemainingMonths,
+          need: Math.max(0, v.needed - v.given),
+          kind: "short" as const,
+          for: p.staffName
+        }))
+    )
+  ]
+    .filter((t) => t.need > 0.05)
+    .sort((x, y) => x.monthsLeft - y.monthsLeft || y.need - x.need);
 
-  const deployIdeas = (designations: string[], days: number) => {
+  // Allocate once, up front: free people first (a full 30 days each), then spare capacity.
+  const assigned = new Map<string, Array<{ target: Target; days: number }>>();
+  const coveredBy = new Map<string, Array<{ name: string; days: number }>>();
+  const allocate = (p: (typeof people)[number], days: number) => {
     let budget = days;
-    const ideas: string[] = [];
-    for (const o of openPositions) {
-      if (budget <= 0 || ideas.length >= 3) break;
-      if (!designations.some((d) => sameDesignation(d, o.row.assignment.designation))) continue;
-      const take = Math.min(budget, o.needed);
-      ideas.push(`${o.row.assignment.siteName} (${o.row.assignment.designation}, ${take.toFixed(1)} days)`);
+    const list: Array<{ target: Target; days: number }> = [];
+    for (const t of targets) {
+      if (budget <= 0.05 || list.length >= 3) break;
+      if (t.need <= 0.05 || t.for === p.staffName) continue;
+      if (!p.designations.some((d) => sameDesignation(d, t.designation))) continue;
+      const take = Math.min(budget, t.need);
+      t.need -= take;
       budget -= take;
+      list.push({ target: t, days: take });
+      const cov = coveredBy.get(t.key) ?? [];
+      cov.push({ name: p.staffName, days: take });
+      coveredBy.set(t.key, cov);
     }
-    return ideas;
+    assigned.set(p.staffName, list);
   };
+  for (const p of people.filter((x) => x.free)) allocate(p, 30);
+  for (const p of people.filter((x) => !x.free && x.spare >= 10 && !x.verdicts.some((v) => v.verdict.startsWith("Replace")))) {
+    allocate(p, p.spare);
+  }
+  const describe = (list: Array<{ target: Target; days: number }>) =>
+    list.map(({ target: t, days }) =>
+      `${t.siteName} (${t.designation}, ${days.toFixed(1)} days${t.kind === "short" ? `, relieving ${t.for}` : ", open position"})`
+    );
+  const helpersFor = (key: string) =>
+    (coveredBy.get(key) ?? []).map((c) => `${c.name} (${c.days.toFixed(1)} days)`);
 
   const summary = people.map((p) => {
     const short = p.verdicts.filter((v) => v.verdict.startsWith("Replace"));
+    const mine = assigned.get(p.staffName) ?? [];
     let suggestion: string;
     if (p.free) {
-      const ideas = deployIdeas(p.designations, 30);
-      suggestion = ideas.length
-        ? `Free for deployment — deploy to: ${ideas.join("; ")}`
-        : "Free for deployment — no open position in this designation needs days right now";
+      suggestion = mine.length
+        ? `Free for deployment — deploy to: ${describe(mine).join("; ")}`
+        : `Free for deployment — no site needs a ${p.designations.join(" / ") || "person in this designation"} this month`;
     } else if (short.length) {
-      const helpers = availableFor(short[0].row.assignment.designation, p.staffName);
+      const help = short.flatMap((v) => helpersFor(`short:${v.row.assignment.id}`).map((h) => `${h} at ${v.row.assignment.siteName}`));
       suggestion =
         `Overloaded — needs ${p.needed.toFixed(1)} days/month; bring in a replacement on: ${short.map((v) => v.row.assignment.siteName).join(", ")}` +
-        (helpers.length ? `. Available: ${helpers.slice(0, 3).join(", ")}` : "");
+        (help.length ? `. Suggested: ${help.join("; ")}` : ". No free staff in this designation — new deployment needed");
     } else {
-      const ideas = p.spare >= 10 ? deployIdeas(p.designations, p.spare) : [];
       suggestion =
         `Can handle all sites — needs ${p.needed.toFixed(1)} of 30 days` +
-        (ideas.length ? `; ${p.spare.toFixed(0)} days spare could go to: ${ideas.join("; ")}` : "");
+        (mine.length ? `; ${p.spare.toFixed(0)} spare days could go to: ${describe(mine).join("; ")}` : "");
     }
     return { ...p, suggestion, overloaded: short.length > 0 };
   });
@@ -484,8 +525,8 @@ export function downloadClashReport(year: number, month: number, clashes: ClashE
       const balance = m.currentPhase === "DLP" ? m.staffBalanceMmDlp : m.staffBalanceMmConstruction;
       let verdict = v.verdict;
       if (verdict.startsWith("Replace")) {
-        const helpers = availableFor(v.row.assignment.designation, p.staffName);
-        if (helpers.length) verdict += ` — available: ${helpers.slice(0, 2).join(", ")}`;
+        const help = helpersFor(`short:${v.row.assignment.id}`);
+        verdict += help.length ? ` — suggested: ${help.join(", ")}` : " — no free staff in this designation";
       }
       body.push([
         i === 0 ? p.staffName : "",
@@ -534,11 +575,11 @@ export function downloadClashReport(year: number, month: number, clashes: ClashE
     drawHeader(doc, "Open Positions Needing Staff", `${monthLabel} — vacant designations that still need attendance`);
     autoTable(doc, {
       startY: 28,
-      head: [["Project", "Designation", "Status", "Phase", "Balance MM", "Months Left", "Needs (days)", "Available staff (same designation)"]],
+      head: [["Project", "Designation", "Status", "Phase", "Balance MM", "Months Left", "Needs (days)", "Suggested staff (same designation)"]],
       body: openPositions.map((o) => {
         const m = o.row.metrics;
         const balance = m.currentPhase === "DLP" ? m.staffBalanceMmDlp : m.staffBalanceMmConstruction;
-        const helpers = availableFor(o.row.assignment.designation, "");
+        const helpers = helpersFor(`open:${o.row.assignment.id}`);
         return [
           o.row.assignment.siteName,
           o.row.assignment.designation || "-",
@@ -547,7 +588,7 @@ export function downloadClashReport(year: number, month: number, clashes: ClashE
           balance.toFixed(2),
           m.phaseRemainingMonths.toFixed(2),
           o.needed.toFixed(1),
-          helpers.slice(0, 4).join(", ") || "None free in this designation — new deployment needed"
+          helpers.join(", ") || "None free in this designation — new deployment needed"
         ];
       }),
       theme: "grid",
