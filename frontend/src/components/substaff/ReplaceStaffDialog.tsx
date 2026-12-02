@@ -66,6 +66,7 @@ export function ReplaceStaffDialog({
   // Someone already Left (with MM balance still open): their record isn't touched again — the new
   // person simply takes over the unused balance.
   const alreadyLeft = assignment?.status === "LEFT";
+  const inherited = assignment ? remainingMmBySide(assignment) : { construction: 0, dlp: 0, unsplit: 0 };
   // A Left record's End Date is the day that person left, not the project's — take the project's own
   // end date (the one most of its records share) for whoever takes over.
   const { data: periods = [] } = useQuery({
@@ -135,8 +136,7 @@ export function ReplaceStaffDialog({
       if (assignment.status !== "LEFT") {
         await api.updateSubStaffAssignment(assignment.id, {
           endDate: lastDay,
-          status: "LEFT",
-          skipOpenSlotAutoCreate: true
+          status: "LEFT"
         });
       }
       if (openSlot) await api.updateSubStaffAssignment(openSlot.id, subStaffFormToPayload(newForm));
@@ -166,7 +166,9 @@ export function ReplaceStaffDialog({
             {alreadyLeft
               ? `${assignment?.staffName} has already left ${assignment?.siteName} with ${(
                   (assignment?.totalMm ?? 0) - (assignment?.usedMm ?? 0)
-                ).toFixed(2)} MM still unused. Their record stays as history; the new person below takes over that balance.`
+                ).toFixed(2)} MM still unused (${inherited.construction.toFixed(2)} Construction + ${inherited.dlp.toFixed(2)} DLP${
+                  inherited.unsplit ? ` + ${inherited.unsplit.toFixed(2)} not split` : ""
+                }). Their record stays as history; the new person below takes over that balance.`
               : `${assignment?.staffName}'s record as ${assignment?.designation || "—"} on ${assignment?.siteName} is kept, marked Left as of their last day. The new person below takes over the same slot from the next day, starting with the remaining balance.`}
           </DialogDescription>
         </DialogHeader>

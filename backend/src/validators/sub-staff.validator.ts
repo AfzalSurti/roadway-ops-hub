@@ -31,8 +31,7 @@ export const upsertSubStaffAssignmentSchema = z.object({
   totalMm: numeric,
   usedMm: numeric,
   remark: z.string().trim().max(2000).optional(),
-  status: status.optional(),
-  skipOpenSlotAutoCreate: z.boolean().optional()
+  status: status.optional()
 });
 
 export const bulkImportSubStaffAssignmentsSchema = z.object({

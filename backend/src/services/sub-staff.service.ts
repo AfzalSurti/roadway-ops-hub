@@ -36,9 +36,6 @@ type AssignmentFields = {
   usedMm?: number;
   remark?: string;
   status?: SubStaffAssignmentStatus;
-  /** Set by the Replace Staff flow's own status-to-LEFT update, which creates the real successor
-   * itself right after — so the plain auto-placeholder below isn't also created alongside it. */
-  skipOpenSlotAutoCreate?: boolean;
 };
 
 /** Matching key between roster names and staff-register names: case, extra spaces and dots ignored. */
@@ -768,21 +765,13 @@ export const subStaffService = {
       ...normalizeNumbers(payload)
     });
 
-    const justLeft = payload.status === "LEFT" && existing.status !== "LEFT" && !payload.skipOpenSlotAutoCreate;
-    if (justLeft) await this._ensureOpenSlotForDeparture(updated);
+    // Marking someone Left keeps their row as the record of that position: its unused MM (split by
+    // Construction / DLP) stays visible, Planning keeps planning the designation from it, and Replace
+    // adds the next person from it. No separate "TO BE NAME" placeholder is created.
 
     return serializeAssignment(updated);
   },
 
-  /**
-   * A project's designations are needed for as long as the project itself is ongoing, independent of
-   * who currently holds them. So when an active person leaves one and nothing else on the same
-   * project already covers that designation, this opens a "TO BE NAME" placeholder row for it — same
-   * project, designation, rate and period numbers, starting the remaining balance from where the
-   * departed person left off — so the slot keeps showing up in the monthly plan instead of silently
-   * disappearing, until someone fills it (via Find open positions / Fill open slot). Skipped when the
-   * project itself has no time left (fully Completed) — no need for a replacement then.
-   */
   /**
    * The project's own end date — the one most of its active records share. A Left record's End Date is
    * the day that person left, so anything taking over their position uses this instead.
@@ -799,57 +788,6 @@ export const subStaffService = {
       counts.set(k, (counts.get(k) ?? 0) + 1);
     }
     return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-  },
-
-  async _ensureOpenSlotForDeparture(departed: Awaited<ReturnType<typeof subStaffRepository.update>>) {
-    if (!departed.designation.trim() || this._isOpenSlotName(departed.staffName)) return;
-
-    const metrics = computeMetrics(departed, new Date());
-    if (metrics.remainingConsMonths <= 0 && metrics.remainingDlpMonths <= 0) return;
-
-    const active = await subStaffRepository.list({ status: "ACTIVE" });
-    const stillCovered = active.some((row) => {
-      if (row.id === departed.id) return false;
-      const sameProject = departed.projectId
-        ? row.projectId === departed.projectId
-        : row.siteName.trim().toLowerCase() === departed.siteName.trim().toLowerCase();
-      return sameProject && row.designation.trim().toLowerCase() === departed.designation.trim().toLowerCase();
-    });
-    if (stillCovered) return;
-
-    const left = remainingMmBySide(departed);
-    const departedEndDate = departed.endDate ? departed.endDate.toISOString() : null;
-    const projectEndDate = await this._projectEndDate(departed.siteName, departed.projectId);
-    await this.create({
-      siteName: departed.siteName,
-      projectId: departed.projectId,
-      clientCategory: departed.clientCategory,
-      staffName: "TO BE NAME",
-      designation: departed.designation,
-      coOrdinator: departed.coOrdinator,
-      rate: departed.rate,
-      constructionPeriodMonths: departed.constructionPeriodMonths,
-      dlpMonths: departed.dlpMonths,
-      eotMonths: departed.eotMonths,
-      eotAppliesTo: departed.eotAppliesTo,
-      totalPeriodMonths: departed.totalPeriodMonths,
-      // Start Date is the project's commencement — it drives the phase and remaining months — so the
-      // slot keeps the project's dates, not the day the previous person left.
-      startDate: departed.startDate ? departed.startDate.toISOString() : null,
-      lastBilledMonth: departed.lastBilledMonth ? departed.lastBilledMonth.toISOString() : null,
-      lastBilledDate: departed.lastBilledDate ? departed.lastBilledDate.toISOString() : null,
-      endDate: projectEndDate ?? departedEndDate,
-      mmConstruction: left.construction,
-      mmDlp: left.dlp,
-      mmEotConstruction: 0,
-      mmEotDlp: 0,
-      totalMm: round2(left.construction + left.dlp + left.unsplit),
-      usedMm: 0,
-      remark: `Open position — ${departed.staffName} left${
-        departedEndDate ? ` on ${departedEndDate.slice(0, 10)}` : ""
-      }. Needs a replacement.`,
-      status: "ACTIVE"
-    });
   },
 
   async remove(id: string) {
