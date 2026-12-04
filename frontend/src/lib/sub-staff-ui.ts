@@ -62,12 +62,18 @@ export function remainingMmBySide(row: {
   };
 }
 
-/** "01–08 Dec" for a planned date range (dates are stored at noon UTC). */
-export function formatScheduleRange(schedule: { from: string; to: string } | null) {
-  if (!schedule) return "";
-  const from = new Date(schedule.from);
-  const to = new Date(schedule.to);
-  const month = to.toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" });
+/** "01–08 Dec", or "07–09, 17–23 Nov" when hand-set dates split the month (stored at noon UTC). */
+export function formatScheduleRange(schedule: { ranges: Array<{ from: string; to: string }> } | null) {
+  if (!schedule || schedule.ranges.length === 0) return "";
   const d = (x: Date) => String(x.getUTCDate()).padStart(2, "0");
-  return from.getTime() === to.getTime() ? `${d(from)} ${month}` : `${d(from)}–${d(to)} ${month}`;
+  const parts = schedule.ranges.map(({ from, to }) => {
+    const f = new Date(from);
+    const t = new Date(to);
+    return f.getTime() === t.getTime() ? d(f) : `${d(f)}–${d(t)}`;
+  });
+  const month = new Date(schedule.ranges[schedule.ranges.length - 1].to).toLocaleDateString("en-IN", {
+    month: "short",
+    timeZone: "UTC"
+  });
+  return `${parts.join(", ")} ${month}`;
 }

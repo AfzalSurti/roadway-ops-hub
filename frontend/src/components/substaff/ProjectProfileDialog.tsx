@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "@/lib/api";
+import { toast } from "sonner";
 import type { SubStaffAssignment } from "@/lib/domain";
 import {
   Dialog,
@@ -102,6 +103,13 @@ export function ProjectProfileDialog({
     queryKey: ["sub-staff-plan", planYear, planMonth],
     queryFn: () => api.getSubStaffPlan(planYear, planMonth),
     enabled: Boolean(projectName)
+  });
+
+  const setPlanDatesMutation = useMutation({
+    mutationFn: ({ assignmentId, from, to }: { assignmentId: string; from: number | null; to: number | null }) =>
+      api.setSubStaffPlanDates(assignmentId, planYear, planMonth, from, to),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sub-staff-plan", planYear, planMonth] }),
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not set the dates")
   });
 
   const setPlanDayMutation = useMutation({
@@ -404,6 +412,9 @@ export function ProjectProfileDialog({
                 </p>
               ) : (
                 <SubStaffPlanTable
+                  planYear={planYear}
+                  planMonth={planMonth}
+                  onEditPlanDates={(assignmentId, from, to) => setPlanDatesMutation.mutate({ assignmentId, from, to })}
                   rows={thisMonthRows}
                   firstColumnLabel="Staff Name"
                   renderFirstColumn={(row) => row.assignment.staffName}

@@ -45,14 +45,37 @@ function formatDate(value: string | null) {
 
 const PHASE_LABEL: Record<string, string> = { CONSTRUCTION: "Construction", DLP: "DLP", COMPLETED: "Completed" };
 
-/** "01-08 Dec" for a planned date range (dates are stored at noon UTC). */
-function scheduleText(schedule: { from: string; to: string } | null | undefined) {
-  if (!schedule) return "-";
-  const from = new Date(schedule.from);
-  const to = new Date(schedule.to);
-  const month = to.toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" });
+/** "01-08 Dec", or "07-09, 17-23 Nov" when hand-set dates split the month (stored at noon UTC). */
+function scheduleText(schedule: { ranges: Array<{ from: string; to: string }> } | null | undefined) {
+  if (!schedule || schedule.ranges.length === 0) return "-";
   const d = (x: Date) => String(x.getUTCDate()).padStart(2, "0");
-  return from.getTime() === to.getTime() ? `${d(from)} ${month}` : `${d(from)}-${d(to)} ${month}`;
+  const parts = schedule.ranges.map(({ from, to }) => {
+    const f = new Date(from);
+    const t = new Date(to);
+    return f.getTime() === t.getTime() ? d(f) : `${d(f)}-${d(t)}`;
+  });
+  const month = new Date(schedule.ranges[schedule.ranges.length - 1].to).toLocaleDateString("en-IN", {
+    month: "short",
+    timeZone: "UTC"
+  });
+  return `${parts.join(", ")} ${month}`;
+}
+
+/**
+ * The PDF's built-in font only covers basic Latin characters — symbols like the arrow, division and
+ * multiplication signs or the rupee sign come out as junk and stretch the whole line. Swap them for
+ * plain text before printing.
+ */
+function pdfText(value: string) {
+  return value
+    .replace(/→/g, "->")
+    .replace(/÷/g, "/")
+    .replace(/×/g, "x")
+    .replace(/[—–]/g, "-")
+    .replace(/₹/g, "Rs ")
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[^\x20-\x7E]/g, "");
 }
 
 function sanitizeFilePart(value: string) {
@@ -313,7 +336,7 @@ export function downloadStaffMonthlyPlanReport(
       autoTable(doc, {
         startY: y + 3,
         head: [["Project", "Explanation"]],
-        body: notes.map((r) => [r.assignment.siteName || "-", r.planNote.replace(/₹/g, "Rs ")]),
+        body: notes.map((r) => [r.assignment.siteName || "-", pdfText(r.planNote)]),
         theme: "grid",
         margin: { left: MARGIN, right: MARGIN },
         styles: { ...TABLE_BODY_STYLES, fontSize: 7.5 },
@@ -627,4 +650,113 @@ export function downloadClashReport(year: number, month: number, clashes: ClashE
     );
   }
   doc.save(`Multiple-Designation-Report-${year}-${String(month).padStart(2, "0")}.pdf`);
+}
+
+/**
+ * All staff on one continuous table for the month (not a page per person): each person's sites with
+ * phase, dates, balance, remaining months and planned days, a subtotal per person against their
+ * 30-day month, and open positions at the end. Pages break only when the table runs out of room.
+ */
+export function downloadAllStaffPlanReport(year: number, month: number, groups: SubStaffPlanRow[][], fileLabel?: string) {
+  const people = groups.filter((g) => g.length > 0);
+  if (people.length === 0) return;
+  const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "landscape" });
+  const monthLabel = new Date(year, month - 1, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+  const isVacant = (r: SubStaffPlanRow) => {
+    const n = r.assignment.staffName.trim().toLowerCase();
+    return r.assignment.status === "LEFT" || n.includes("to be name") || n.includes("tbd") || n === "vacant";
+  };
+
+  const body: string[][] = [];
+  const subtotalRows = new Set<number>();
+  const overRows = new Set<number>();
+  let grandTotal = 0;
+  let staffCount = 0;
+  for (const group of people) {
+    const rows = [...group].sort(
+      (a, b) =>
+        (a.schedule?.ranges[0]?.from ?? "9").localeCompare(b.schedule?.ranges[0]?.from ?? "9") ||
+        a.assignment.siteName.localeCompare(b.assignment.siteName)
+    );
+    const vacant = isVacant(rows[0]);
+    if (!vacant) staffCount += 1;
+    const name = vacant
+      ? `Open position${rows[0].assignment.status === "LEFT" ? ` (${rows[0].assignment.staffName} left)` : ""}`
+      : rows[0].assignment.staffName;
+    let total = 0;
+    rows.forEach((r, i) => {
+      const m = r.metrics;
+      const days = r.plannedDaysConstruction + r.plannedDaysDlp;
+      total += days;
+      const balance = m.currentPhase === "DLP" ? m.staffBalanceMmDlp : m.staffBalanceMmConstruction;
+      body.push([
+        i === 0 ? pdfText(name) : "",
+        pdfText(r.assignment.siteName || "-"),
+        pdfText(r.assignment.designation || "-"),
+        PHASE_LABEL[m.currentPhase] ?? "-",
+        scheduleText(r.schedule),
+        balance.toFixed(2),
+        m.phaseRemainingMonths.toFixed(2),
+        r.plannedDaysConstruction.toFixed(1),
+        r.plannedDaysDlp.toFixed(1),
+        days.toFixed(1),
+        r.postedAt ? "Posted" : r.autoPlanned ? "No" : "Yes"
+      ]);
+    });
+    grandTotal += total;
+    if (rows.length > 1 || !vacant) {
+      subtotalRows.add(body.length);
+      if (total > 30.05 && !vacant) overRows.add(body.length);
+      body.push(["", "", "", "", "", "", "", "", "", `${total.toFixed(1)}${vacant ? "" : " / 30"}`, ""]);
+    }
+  }
+
+  drawHeader(doc, "Staff Attendance Plan — All Staff", `${monthLabel}${fileLabel ? ` — ${pdfText(fileLabel)}` : ""}`);
+  drawSummaryStrip(
+    doc,
+    `${staffCount} staff   |   ${people.length - staffCount} open position(s)   |   Total planned days: ${grandTotal.toFixed(1)}`
+  );
+  autoTable(doc, {
+    startY: 40,
+    head: [["Staff", "Project", "Designation", "Phase", "Dates", "Balance MM", "Months Left", "Constr. Days", "DLP Days", "Total", "Confirmed"]],
+    body,
+    theme: "grid",
+    margin: { left: MARGIN, right: MARGIN },
+    styles: { ...TABLE_BODY_STYLES, fontSize: 7.2 },
+    headStyles: { ...TABLE_HEAD_STYLES, fontSize: 7.2 },
+    columnStyles: {
+      0: { cellWidth: 38, fontStyle: "bold" },
+      1: { cellWidth: 50 },
+      4: { cellWidth: 26 },
+      5: { halign: "right" },
+      6: { halign: "right" },
+      7: { halign: "right" },
+      8: { halign: "right" },
+      9: { halign: "right" }
+    },
+    didParseCell: (data) => {
+      if (data.section !== "body") return;
+      if (subtotalRows.has(data.row.index)) {
+        data.cell.styles.fillColor = LIGHT;
+        data.cell.styles.fontStyle = "bold";
+        data.cell.styles.minCellHeight = 4.5;
+        if (overRows.has(data.row.index) && data.column.index === 9) data.cell.styles.textColor = [185, 28, 28];
+      }
+    }
+  });
+
+  const pages = doc.getNumberOfPages();
+  for (let i = 1; i <= pages; i += 1) {
+    doc.setPage(i);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    doc.setTextColor(107, 114, 128);
+    doc.text(
+      `Generated ${formatDate(new Date().toISOString())}  ·  Page ${i} of ${pages}`,
+      pageWidth(doc) - MARGIN,
+      doc.internal.pageSize.getHeight() - 6,
+      { align: "right" }
+    );
+  }
+  doc.save(`Staff-Attendance-Plan-All-${year}-${String(month).padStart(2, "0")}.pdf`);
 }

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "@/lib/api";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
@@ -90,6 +91,13 @@ export function StaffProfileDialog({
     enabled: Boolean(staffName)
   });
 
+  const setPlanDatesMutation = useMutation({
+    mutationFn: ({ assignmentId, from, to }: { assignmentId: string; from: number | null; to: number | null }) =>
+      api.setSubStaffPlanDates(assignmentId, planYear, planMonth, from, to),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sub-staff-plan", planYear, planMonth] }),
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not set the dates")
+  });
+
   const setPlanDayMutation = useMutation({
     mutationFn: ({ assignmentId, field, value }: { assignmentId: string; field: "construction" | "dlp"; value: number }) =>
       api.setSubStaffPlanDay(assignmentId, planYear, planMonth, field, value),
@@ -146,17 +154,6 @@ export function StaffProfileDialog({
     activeMatches.length > 0 &&
     (activeMatches.every((r) => r.totalMm - r.usedMm <= 0.01) ||
       (personMonthRows.length > 0 && personMonthRows.every((r) => r.metrics.suggestedDaysPerMonth <= 0)));
-
-  const thisMonthRows = useMemo(() => {
-    const designationQ = designationFilter.trim().toLowerCase();
-    const projectQ = projectFilter.trim().toLowerCase();
-    return planRows.filter(
-      (r) =>
-        r.assignment.staffName.trim().toLowerCase() === normalized &&
-        (!designationQ || r.assignment.designation.toLowerCase().includes(designationQ)) &&
-        (!projectQ || r.assignment.siteName.toLowerCase().includes(projectQ))
-    );
-  }, [planRows, normalized, designationFilter, projectFilter]);
 
   return (
     <Dialog open={Boolean(staffName)} onOpenChange={(open) => !open && onClose()}>
@@ -306,18 +303,21 @@ export function StaffProfileDialog({
                 <p className="text-sm text-muted-foreground inline-flex items-center gap-2 p-4">
                   <Loader2 className="h-4 w-4 animate-spin" /> Loading plan...
                 </p>
-              ) : thisMonthRows.length === 0 ? (
+              ) : personMonthRows.length === 0 ? (
                 <p className="text-sm text-muted-foreground py-4 text-center border border-dashed border-border/40 rounded-xl">
-                  No active assignments for this person for this month{filtersActive ? " (under the current filters)" : ""}.
+                  No active assignments for this person in this month.
                 </p>
               ) : (
                 <SubStaffPlanTable
-                  rows={thisMonthRows}
+                  planYear={planYear}
+                  planMonth={planMonth}
+                  onEditPlanDates={(assignmentId, from, to) => setPlanDatesMutation.mutate({ assignmentId, from, to })}
+                  rows={personMonthRows}
                   firstColumnLabel="Project"
                   renderFirstColumn={(row) => row.assignment.siteName || "—"}
                   onEditPlanDay={(assignmentId, field, value) => setPlanDayMutation.mutate({ assignmentId, field, value })}
                   onConfirmPlanDay={(assignmentId, confirmed) => confirmPlanDayMutation.mutate({ assignmentId, confirmed })}
-                  budgetScope={filtersActive ? "independent" : "person"}
+                  budgetScope="person"
                 />
               )}
             </div>

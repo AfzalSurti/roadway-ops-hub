@@ -142,3 +142,10 @@ export const updateProjectPeriodSchema = z.object({
   mmEotConstruction: z.coerce.number().min(0).max(600).optional(),
   mmEotDlp: z.coerce.number().min(0).max(600).optional()
 });
+
+export const setPlanDatesSchema = z.object({
+  year: z.coerce.number().int().min(2000).max(2100),
+  month: z.coerce.number().int().min(1).max(12),
+  from: z.coerce.number().int().min(1).max(31).nullable(),
+  to: z.coerce.number().int().min(1).max(31).nullable()
+});

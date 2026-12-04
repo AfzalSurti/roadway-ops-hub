@@ -36,7 +36,12 @@ import { TpiRosterPanel } from "@/components/substaff/TpiRosterPanel";
 import { SubStaffRegisterTable } from "@/components/substaff/SubStaffRegisterTable";
 import { isOpenSlotName } from "@/lib/sub-staff-ui";
 import { downloadSubStaffImportTemplate } from "@/lib/sub-staff-import";
-import { downloadClashReport, downloadSiteMonthlyPlanReport, downloadStaffMonthlyPlanReport } from "@/lib/sub-staff-pdf";
+import {
+  downloadAllStaffPlanReport,
+  downloadClashReport,
+  downloadSiteMonthlyPlanReport,
+  downloadStaffMonthlyPlanReport
+} from "@/lib/sub-staff-pdf";
 import { AlertTriangle, Download, FileUp, Loader2, Plus, RefreshCw, Sparkles, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 
@@ -202,6 +207,13 @@ export default function StaffPlanning() {
       await invalidateAfterPosting();
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Could not undo")
+  });
+
+  const setPlanDatesMutation = useMutation({
+    mutationFn: ({ assignmentId, from, to }: { assignmentId: string; from: number | null; to: number | null }) =>
+      api.setSubStaffPlanDates(assignmentId, planYear, planMonth, from, to),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sub-staff-plan", planYear, planMonth] }),
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not set the dates")
   });
 
   const setPlanDayMutation = useMutation({
@@ -474,9 +486,9 @@ export default function StaffPlanning() {
               variant="outline"
               className="gap-1.5"
               disabled={planByPerson.length === 0}
-              title="One page per staff member shown below (current filters apply), with how each person's days were split"
+              title="All staff shown below (current filters apply) on one table, with their dates and days"
               onClick={() =>
-                downloadStaffMonthlyPlanReport(planYear, planMonth, planByPerson, `${planByPerson.length}-Staff`)
+                downloadAllStaffPlanReport(planYear, planMonth, planByPerson)
               }
             >
               <Download className="h-4 w-4" />
@@ -629,6 +641,9 @@ export default function StaffPlanning() {
                         </span>
                       </div>
                       <SubStaffPlanTable
+                  planYear={planYear}
+                  planMonth={planMonth}
+                  onEditPlanDates={(assignmentId, from, to) => setPlanDatesMutation.mutate({ assignmentId, from, to })}
                         rows={rows}
                         firstColumnLabel="Site"
                         renderFirstColumn={(row) =>

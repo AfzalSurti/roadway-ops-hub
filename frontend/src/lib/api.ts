@@ -1659,6 +1659,14 @@ export const api = {
     return request<SubStaffPlanRow[]>(`/sub-staff/plan?year=${year}&month=${month}`);
   },
 
+  /** Sets a row's attendance dates by hand (days of month, inclusive); null/null = back to automatic. */
+  setSubStaffPlanDates(assignmentId: string, year: number, month: number, from: number | null, to: number | null) {
+    return request<SubStaffPlanRow[]>(`/sub-staff/${assignmentId}/plan/dates`, {
+      method: "PATCH",
+      body: JSON.stringify({ year, month, from, to })
+    });
+  },
+
   /** Adds the month's confirmed days to each person's Used MM and moves their Last Billed Month / Date. */
   postSubStaffMonth(year: number, month: number) {
     return request<{ postedCount: number; totalMm: number }>("/sub-staff/plan/post", {

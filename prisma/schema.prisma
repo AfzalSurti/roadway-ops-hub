@@ -1274,6 +1274,9 @@ model SubStaffInputPlan {
   /// The assignment's Last Billed Month / Date before posting moved them to this month, for Undo.
   prevLastBilledMonth     DateTime?
   prevLastBilledDate      DateTime?
+  /// Dates set by hand for this month (day of month, inclusive); null = laid out automatically.
+  scheduleFromDay         Int?
+  scheduleToDay           Int?
   createdAt               DateTime           @default(now())
   updatedAt               DateTime           @updatedAt
   assignment              SubStaffAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)

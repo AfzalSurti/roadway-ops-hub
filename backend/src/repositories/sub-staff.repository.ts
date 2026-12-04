@@ -150,6 +150,14 @@ export const subStaffRepository = {
     );
   },
 
+  setPlanDates(assignmentId: string, year: number, month: number, from: number | null, to: number | null) {
+    return prisma.subStaffInputPlan.upsert({
+      where: { assignmentId_year_month: { assignmentId, year, month } },
+      create: { assignmentId, year, month, scheduleFromDay: from, scheduleToDay: to, autoPlanned: false },
+      update: { scheduleFromDay: from, scheduleToDay: to }
+    });
+  },
+
   /** Posts / unposts / adjusts months atomically: each item updates the assignment's Used MM (and,
    * when given, its Last Billed Month / Date — null clears) and its plan row's posting fields. */
   applyPosting(

@@ -856,7 +856,14 @@ export type SubStaffPlanRow = {
   planNote: string;
   priorityRank: number | null;
   /** The saved days as calendar dates, worked out across all of this person's sites. */
-  schedule: { from: string; to: string; days: number } | null;
+  schedule: {
+    ranges: Array<{ from: string; to: string }>;
+    days: number;
+    /** Dates set by hand rather than laid out automatically. */
+    manual: boolean;
+    /** Clashes with another of this person's sites, or didn't fit the month. */
+    overlap: boolean;
+  } | null;
   /** MM this month added to Used MM when posted (days / 30); 0 while not posted. */
   postedMm: number;
   postedAt: string | null;

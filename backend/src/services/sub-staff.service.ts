@@ -592,22 +592,85 @@ export function allocatePersonMonth(group: PlanSourceRow[], year: number, month:
   return result;
 }
 
+export type PlanSchedule = {
+  /** One or more date ranges (ISO, noon UTC) — more than one when days set by hand split the month. */
+  ranges: Array<{ from: string; to: string }>;
+  days: number;
+  /** Dates set by hand rather than laid out automatically. */
+  manual: boolean;
+  /** Hand-set dates that clash with another of this person's sites, or days that didn't fit the month. */
+  overlap: boolean;
+};
+
 /**
- * Turns one person's planned days for the month into actual calendar dates: their sites one after
- * another from the 1st, in plan order (confirmed rows first, then the planner's priority), each taking
- * its planned days. Fractional days are rounded on the running total, so the dates add up without
- * drifting. Full-time roles are on every site for their days, so each of those starts on the 1st.
+ * Turns one person's planned days for the month into actual calendar dates. Dates set by hand stay
+ * as set; every other site is laid out on the remaining free days, one after another from the 1st,
+ * confirmed rows first then the planner's priority. Fractional days are rounded on the running total,
+ * so the dates add up without drifting. Full-time roles are on every site for their days, so each of
+ * those starts on the 1st.
  */
 export function buildSchedule(
-  rows: Array<{ id: string; days: number; priorityRank: number | null; locked: boolean; fullTime: boolean; siteName: string }>,
+  rows: Array<{
+    id: string;
+    days: number;
+    priorityRank: number | null;
+    locked: boolean;
+    fullTime: boolean;
+    siteName: string;
+    manualFrom?: number | null;
+    manualTo?: number | null;
+  }>,
   year: number,
   month: number
 ) {
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const result = new Map<string, { from: number; to: number } | null>();
   const iso = (day: number) => new Date(Date.UTC(year, month - 1, day, 12, 0, 0)).toISOString();
-  const ordered = rows
-    .filter((r) => !r.fullTime)
+  const toRanges = (days: number[]) => {
+    const ranges: Array<{ from: string; to: string }> = [];
+    let start = -1;
+    let prev = -1;
+    for (const d of [...days].sort((x, y) => x - y)) {
+      if (start === -1) start = d;
+      else if (d !== prev + 1) {
+        ranges.push({ from: iso(start), to: iso(prev) });
+        start = d;
+      }
+      prev = d;
+    }
+    if (start !== -1) ranges.push({ from: iso(start), to: iso(prev) });
+    return ranges;
+  };
+  const out = new Map<string, PlanSchedule | null>();
+
+  const shared = rows.filter((r) => !r.fullTime);
+  const occupied = new Map<number, string>();
+  // 1) Dates set by hand.
+  for (const r of shared.filter((x) => x.manualFrom && x.manualTo)) {
+    const from = Math.max(1, r.manualFrom!);
+    const to = Math.min(daysInMonth, r.manualTo!);
+    const days: number[] = [];
+    let overlap = false;
+    for (let d = from; d <= to; d += 1) {
+      if (occupied.has(d)) overlap = true;
+      occupied.set(d, r.id);
+      days.push(d);
+    }
+    out.set(r.id, days.length ? { ranges: toRanges(days), days: days.length, manual: true, overlap } : null);
+  }
+  // Mark clashes on the earlier hand-set row too.
+  for (const r of shared.filter((x) => x.manualFrom && x.manualTo)) {
+    const sched = out.get(r.id);
+    if (!sched || sched.overlap) continue;
+    for (let d = Math.max(1, r.manualFrom!); d <= Math.min(daysInMonth, r.manualTo!); d += 1) {
+      if (occupied.get(d) !== r.id) {
+        sched.overlap = true;
+        break;
+      }
+    }
+  }
+  // 2) Everyone else on the free days.
+  const auto = shared
+    .filter((x) => !(x.manualFrom && x.manualTo))
     .sort(
       (a, b) =>
         Number(b.locked) - Number(a.locked) ||
@@ -615,22 +678,32 @@ export function buildSchedule(
         a.siteName.localeCompare(b.siteName)
     );
   let cumulative = 0;
-  for (const r of ordered) {
+  let cursor = 1;
+  for (const r of auto) {
     if (r.days <= 0) {
-      result.set(r.id, null);
+      out.set(r.id, null);
       continue;
     }
-    const from = Math.round(cumulative) + 1;
+    const want = Math.round(cumulative + r.days) - Math.round(cumulative);
     cumulative += r.days;
-    const to = Math.min(daysInMonth, Math.round(cumulative));
-    result.set(r.id, to >= from ? { from, to } : null);
+    const days: number[] = [];
+    while (days.length < want && cursor <= daysInMonth) {
+      if (!occupied.has(cursor)) {
+        occupied.set(cursor, r.id);
+        days.push(cursor);
+      }
+      cursor += 1;
+    }
+    out.set(r.id, days.length ? { ranges: toRanges(days), days: days.length, manual: false, overlap: days.length < want } : null);
   }
+  // 3) Full-time roles: on every site from the 1st (or their own hand-set dates).
   for (const r of rows.filter((x) => x.fullTime)) {
-    const to = Math.min(daysInMonth, Math.round(r.days));
-    result.set(r.id, r.days > 0 && to >= 1 ? { from: 1, to } : null);
+    const from = r.manualFrom && r.manualTo ? Math.max(1, r.manualFrom) : 1;
+    const to = r.manualFrom && r.manualTo ? Math.min(daysInMonth, r.manualTo) : Math.min(daysInMonth, Math.round(r.days));
+    const days: number[] = [];
+    for (let d = from; d <= to; d += 1) days.push(d);
+    out.set(r.id, r.days > 0 && days.length ? { ranges: toRanges(days), days: days.length, manual: Boolean(r.manualFrom), overlap: false } : null);
   }
-  const out = new Map<string, { from: string; to: string; days: number } | null>();
-  for (const [id, range] of result) out.set(id, range ? { from: iso(range.from), to: iso(range.to), days: range.to - range.from + 1 } : null);
   return out;
 }
 
@@ -1172,7 +1245,14 @@ export const subStaffService = {
     return this.getPlanGrid(year, month);
   },
 
-  async setPlanDay(assignmentId: string, year: number, month: number, field: "construction" | "dlp", value: number) {
+  async setPlanDay(
+    assignmentId: string,
+    year: number,
+    month: number,
+    field: "construction" | "dlp",
+    value: number,
+    keepDates = false
+  ) {
     const assignment = await subStaffRepository.findById(assignmentId);
     if (!assignment) throw notFound("Assignment not found");
     const existing = assignment.inputPlans.find((p) => p.year === year && p.month === month);
@@ -1190,6 +1270,13 @@ export const subStaffService = {
     if (value > 0 && phase === "CONSTRUCTION") plannedDaysDlp = 0;
     if (value > 0 && phase === "DLP") plannedDaysConstruction = 0;
     await subStaffRepository.upsertPlan(assignmentId, year, month, { plannedDaysConstruction, plannedDaysDlp }, false);
+    // Hand-set dates that no longer match the number of days go back to being laid out automatically.
+    if (!keepDates && existing?.scheduleFromDay && existing.scheduleToDay) {
+      const span = existing.scheduleToDay - existing.scheduleFromDay + 1;
+      if (Math.round(plannedDaysConstruction + plannedDaysDlp) !== span) {
+        await subStaffRepository.setPlanDates(assignmentId, year, month, null, null);
+      }
+    }
     // Already posted to Used MM: correct Used MM by the change, so it always matches the days on record.
     if (existing?.postedAt) {
       const newMm = round2((plannedDaysConstruction + plannedDaysDlp) / 30);
@@ -1272,6 +1359,29 @@ export const subStaffService = {
     if (items.length === 0) throw badRequest("This month hasn't been posted.");
     await subStaffRepository.applyPosting(items);
     return { unpostedCount: items.length };
+  },
+
+  /**
+   * Sets this month's attendance dates by hand (day of month, inclusive) — the planned days become the
+   * number of days in that range, in the project's phase for the month, and the row counts as
+   * hand-edited (confirmed). `from`/`to` null puts the row back on automatic dates.
+   */
+  async setPlanDates(assignmentId: string, year: number, month: number, from: number | null, to: number | null) {
+    const assignment = await subStaffRepository.findById(assignmentId);
+    if (!assignment) throw notFound("Assignment not found");
+    if (from === null || to === null) {
+      await subStaffRepository.setPlanDates(assignmentId, year, month, null, null);
+      return this.getPlanGrid(year, month);
+    }
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to > daysInMonth || from > to) {
+      throw badRequest(`Pick dates within the month (1–${daysInMonth}), with the start on or before the end.`);
+    }
+    const phase = computeMetrics(assignment, new Date(Date.UTC(year, month - 1, 1, 12, 0, 0))).currentPhase;
+    if (phase === "COMPLETED") throw badRequest("This project's period is over for this month — no attendance can be planned.");
+    await this.setPlanDay(assignmentId, year, month, phase === "DLP" ? "dlp" : "construction", to - from + 1, true);
+    await subStaffRepository.setPlanDates(assignmentId, year, month, from, to);
+    return this.getPlanGrid(year, month);
   },
 
   /** Locks (or unlocks) a month's plan for one assignment, independent of its day values — a "Confirmed"
@@ -1456,7 +1566,7 @@ export const subStaffService = {
     }
     // Calendar dates for each person's saved days, worked out across all their sites at once — so a
     // project's view shows the same dates as the person's.
-    const schedule = new Map<string, { from: string; to: string; days: number } | null>();
+    const schedule = new Map<string, PlanSchedule | null>();
     for (const group of groupByStaff(assignments)) {
       const entries = group.map((row) => {
         const plan = row.inputPlans.find((p) => p.year === year && p.month === month);
@@ -1466,7 +1576,9 @@ export const subStaffService = {
           priorityRank: allocations.get(row.id)?.priorityRank ?? null,
           locked: plan ? !plan.autoPlanned : false,
           fullTime: isFullTimeDesignation(row.designation),
-          siteName: row.siteName
+          siteName: row.siteName,
+          manualFrom: plan?.scheduleFromDay ?? null,
+          manualTo: plan?.scheduleToDay ?? null
         };
       });
       for (const [id, range] of buildSchedule(entries, year, month)) schedule.set(id, range);

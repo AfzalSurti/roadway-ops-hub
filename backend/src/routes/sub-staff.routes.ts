@@ -20,6 +20,7 @@ import {
   updateTpiStaffSchema,
   generatePlanSchema,
   setPlanDaySchema,
+  setPlanDatesSchema,
   updateProjectPeriodSchema,
   upsertSubStaffAssignmentSchema
 } from "../validators/sub-staff.validator.js";
@@ -77,6 +78,7 @@ subStaffRouter.post("/plan/generate", validate(generatePlanSchema), asyncHandler
 subStaffRouter.post("/plan/post", validate(generatePlanSchema), asyncHandler(subStaffController.postMonth));
 subStaffRouter.post("/plan/unpost", validate(generatePlanSchema), asyncHandler(subStaffController.unpostMonth));
 subStaffRouter.patch("/:id/plan", validate(setPlanDaySchema), asyncHandler(subStaffController.setPlanDay));
+subStaffRouter.patch("/:id/plan/dates", validate(setPlanDatesSchema), asyncHandler(subStaffController.setPlanDates));
 subStaffRouter.patch(
   "/:id/plan/confirm",
   validate(confirmPlanDaySchema),

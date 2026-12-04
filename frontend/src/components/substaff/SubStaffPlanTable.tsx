@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Info, Search, Wand2 } from "lucide-react";
 import type { SubStaffPhase, SubStaffPlanRow } from "@/lib/domain";
-import { formatScheduleRange } from "@/lib/sub-staff-ui";
+import { PlanDatesCell } from "@/components/substaff/PlanDatesCell";
 
 function money(value: number) {
   return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(value || 0);
@@ -39,6 +39,9 @@ export function SubStaffPlanTable({
   onEditPlanDay,
   onConfirmPlanDay,
   onFindOpenPositions,
+  onEditPlanDates,
+  planYear,
+  planMonth,
   budgetScope
 }: {
   rows: SubStaffPlanRow[];
@@ -55,6 +58,11 @@ export function SubStaffPlanTable({
    * server's split of their 30-day month across all of them. "independent": each row is a different
    * person (e.g. all staff on one project) — each row gets its own small action instead. */
   budgetScope: "person" | "independent";
+  /** Set a row's dates by hand (days of the month); null/null = back to automatic. Omit = read-only. */
+  onEditPlanDates?: (assignmentId: string, from: number | null, to: number | null) => void;
+  /** The month the rows are for — needed to edit dates. */
+  planYear?: number;
+  planMonth?: number;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const toggleExpanded = (id: string) =>
@@ -198,11 +206,12 @@ export function SubStaffPlanTable({
                       })()}
                     </td>
                     <td className="p-2 whitespace-nowrap tabular-nums">
-                      {row.schedule ? (
-                        <span title={`${row.schedule.days} calendar day(s)`}>{formatScheduleRange(row.schedule)}</span>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
+                      <PlanDatesCell
+                        row={row}
+                        year={planYear ?? new Date().getFullYear()}
+                        month={planMonth ?? new Date().getMonth() + 1}
+                        onSave={planYear && planMonth ? onEditPlanDates : undefined}
+                      />
                     </td>
                     <td className="p-2 text-right">
                       <Input
