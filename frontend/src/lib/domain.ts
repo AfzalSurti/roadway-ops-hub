@@ -855,6 +855,11 @@ export type SubStaffPlanRow = {
   /** Plain-language explanation of the phase, pace and priority behind the recommended days. */
   planNote: string;
   priorityRank: number | null;
+  /** The saved days as calendar dates, worked out across all of this person's sites. */
+  schedule: { from: string; to: string; days: number } | null;
+  /** MM this month added to Used MM when posted (days / 30); 0 while not posted. */
+  postedMm: number;
+  postedAt: string | null;
 };
 
 /** One project/site's contract period, shared by every staff record on it. */

@@ -592,6 +592,48 @@ export function allocatePersonMonth(group: PlanSourceRow[], year: number, month:
   return result;
 }
 
+/**
+ * Turns one person's planned days for the month into actual calendar dates: their sites one after
+ * another from the 1st, in plan order (confirmed rows first, then the planner's priority), each taking
+ * its planned days. Fractional days are rounded on the running total, so the dates add up without
+ * drifting. Full-time roles are on every site for their days, so each of those starts on the 1st.
+ */
+export function buildSchedule(
+  rows: Array<{ id: string; days: number; priorityRank: number | null; locked: boolean; fullTime: boolean; siteName: string }>,
+  year: number,
+  month: number
+) {
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const result = new Map<string, { from: number; to: number } | null>();
+  const iso = (day: number) => new Date(Date.UTC(year, month - 1, day, 12, 0, 0)).toISOString();
+  const ordered = rows
+    .filter((r) => !r.fullTime)
+    .sort(
+      (a, b) =>
+        Number(b.locked) - Number(a.locked) ||
+        (a.priorityRank ?? 999) - (b.priorityRank ?? 999) ||
+        a.siteName.localeCompare(b.siteName)
+    );
+  let cumulative = 0;
+  for (const r of ordered) {
+    if (r.days <= 0) {
+      result.set(r.id, null);
+      continue;
+    }
+    const from = Math.round(cumulative) + 1;
+    cumulative += r.days;
+    const to = Math.min(daysInMonth, Math.round(cumulative));
+    result.set(r.id, to >= from ? { from, to } : null);
+  }
+  for (const r of rows.filter((x) => x.fullTime)) {
+    const to = Math.min(daysInMonth, Math.round(r.days));
+    result.set(r.id, r.days > 0 && to >= 1 ? { from: 1, to } : null);
+  }
+  const out = new Map<string, { from: string; to: string; days: number } | null>();
+  for (const [id, range] of result) out.set(id, range ? { from: iso(range.from), to: iso(range.to), days: range.to - range.from + 1 } : null);
+  return out;
+}
+
 function isOpenSlotStaffName(staffName: string) {
   const name = staffName.trim().toLowerCase();
   return name.includes("to be name") || name.includes("tbd") || name === "vacant";
@@ -1148,7 +1190,88 @@ export const subStaffService = {
     if (value > 0 && phase === "CONSTRUCTION") plannedDaysDlp = 0;
     if (value > 0 && phase === "DLP") plannedDaysConstruction = 0;
     await subStaffRepository.upsertPlan(assignmentId, year, month, { plannedDaysConstruction, plannedDaysDlp }, false);
+    // Already posted to Used MM: correct Used MM by the change, so it always matches the days on record.
+    if (existing?.postedAt) {
+      const newMm = round2((plannedDaysConstruction + plannedDaysDlp) / 30);
+      const delta = round2(newMm - existing.postedMm);
+      if (delta !== 0) {
+        await subStaffRepository.applyPosting([
+          {
+            planId: existing.id,
+            assignmentId,
+            usedMm: round2(Math.max(0, assignment.usedMm + delta)),
+            plan: { postedMm: newMm }
+          }
+        ]);
+      }
+    }
     return this.getPlanGrid(year, month);
+  },
+
+  /**
+   * Posts a month's confirmed attendance into the staff register: for every confirmed or hand-edited
+   * row (not vacant positions) not yet posted, adds its days / 30 to the person's Used MM and moves
+   * their Last Billed Month / Date to this month (never backwards). Each row is posted once; the MM
+   * added and the previous billing dates are kept on the plan row so Undo restores exactly.
+   */
+  async postMonth(year: number, month: number) {
+    const monthStart = new Date(Date.UTC(year, month - 1, 1, 12, 0, 0));
+    const monthEnd = new Date(Date.UTC(year, month, 0, 12, 0, 0));
+    const assignments = await subStaffRepository.list({ status: "ACTIVE" });
+    const items: Parameters<typeof subStaffRepository.applyPosting>[0] = [];
+    let totalMm = 0;
+    for (const row of assignments) {
+      if (isOpenSlotStaffName(row.staffName)) continue;
+      const plan = row.inputPlans.find((p) => p.year === year && p.month === month);
+      if (!plan || plan.autoPlanned || plan.postedAt) continue;
+      const days = plan.plannedDaysConstruction + plan.plannedDaysDlp;
+      if (days <= 0) continue;
+      const mm = round2(days / 30);
+      const moveBilling = !row.lastBilledDate || row.lastBilledDate.getTime() < monthEnd.getTime();
+      totalMm += mm;
+      items.push({
+        planId: plan.id,
+        assignmentId: row.id,
+        usedMm: round2(row.usedMm + mm),
+        lastBilledMonth: moveBilling ? monthStart : undefined,
+        lastBilledDate: moveBilling ? monthEnd : undefined,
+        plan: {
+          postedMm: mm,
+          postedAt: new Date(),
+          prevLastBilledMonth: row.lastBilledMonth,
+          prevLastBilledDate: row.lastBilledDate
+        }
+      });
+    }
+    if (items.length === 0) {
+      throw badRequest("Nothing to post — no confirmed (or hand-edited) days this month that aren't already posted.");
+    }
+    await subStaffRepository.applyPosting(items);
+    return { postedCount: items.length, totalMm: round2(totalMm) };
+  },
+
+  /** Reverses a month's posting: takes back exactly the MM it added and restores the previous Last
+   * Billed Month / Date where they still show this month (i.e. weren't changed since). */
+  async unpostMonth(year: number, month: number) {
+    const monthEnd = new Date(Date.UTC(year, month, 0, 12, 0, 0));
+    const assignments = await subStaffRepository.list({});
+    const items: Parameters<typeof subStaffRepository.applyPosting>[0] = [];
+    for (const row of assignments) {
+      const plan = row.inputPlans.find((p) => p.year === year && p.month === month);
+      if (!plan?.postedAt) continue;
+      const stillThisMonth = row.lastBilledDate?.toISOString().slice(0, 10) === monthEnd.toISOString().slice(0, 10);
+      items.push({
+        planId: plan.id,
+        assignmentId: row.id,
+        usedMm: round2(Math.max(0, row.usedMm - plan.postedMm)),
+        lastBilledMonth: stillThisMonth ? plan.prevLastBilledMonth : undefined,
+        lastBilledDate: stillThisMonth ? plan.prevLastBilledDate : undefined,
+        plan: { postedMm: 0, postedAt: null, prevLastBilledMonth: null, prevLastBilledDate: null }
+      });
+    }
+    if (items.length === 0) throw badRequest("This month hasn't been posted.");
+    await subStaffRepository.applyPosting(items);
+    return { unpostedCount: items.length };
   },
 
   /** Locks (or unlocks) a month's plan for one assignment, independent of its day values — a "Confirmed"
@@ -1157,6 +1280,10 @@ export const subStaffService = {
   async confirmPlanDay(assignmentId: string, year: number, month: number, confirmed: boolean) {
     const assignment = await subStaffRepository.findById(assignmentId);
     if (!assignment) throw notFound("Assignment not found");
+    const plan = assignment.inputPlans.find((p) => p.year === year && p.month === month);
+    if (!confirmed && plan?.postedAt) {
+      throw badRequest("This month is already posted to Used MM — undo the posting first, then unconfirm.");
+    }
     await subStaffRepository.confirmPlan(assignmentId, year, month, confirmed);
     return this.getPlanGrid(year, month);
   },
@@ -1327,6 +1454,24 @@ export const subStaffService = {
     for (const group of groupByStaff(assignments)) {
       for (const [id, allocation] of allocatePersonMonth(group, year, month, asOf)) allocations.set(id, allocation);
     }
+    // Calendar dates for each person's saved days, worked out across all their sites at once — so a
+    // project's view shows the same dates as the person's.
+    const schedule = new Map<string, { from: string; to: string; days: number } | null>();
+    for (const group of groupByStaff(assignments)) {
+      const entries = group.map((row) => {
+        const plan = row.inputPlans.find((p) => p.year === year && p.month === month);
+        return {
+          id: row.id,
+          days: (plan?.plannedDaysConstruction ?? 0) + (plan?.plannedDaysDlp ?? 0),
+          priorityRank: allocations.get(row.id)?.priorityRank ?? null,
+          locked: plan ? !plan.autoPlanned : false,
+          fullTime: isFullTimeDesignation(row.designation),
+          siteName: row.siteName
+        };
+      });
+      for (const [id, range] of buildSchedule(entries, year, month)) schedule.set(id, range);
+    }
+
     return assignments.map((row) => {
       const plan = row.inputPlans.find((p) => p.year === year && p.month === month);
       const allocation = allocations.get(row.id);
@@ -1339,7 +1484,10 @@ export const subStaffService = {
         recommendedDaysConstruction: allocation?.plannedDaysConstruction ?? 0,
         recommendedDaysDlp: allocation?.plannedDaysDlp ?? 0,
         planNote: allocation?.note ?? "",
-        priorityRank: allocation?.priorityRank ?? null
+        priorityRank: allocation?.priorityRank ?? null,
+        schedule: schedule.get(row.id) ?? null,
+        postedMm: plan?.postedMm ?? 0,
+        postedAt: plan?.postedAt ? plan.postedAt.toISOString() : null
       };
     });
   },

@@ -74,6 +74,8 @@ subStaffRouter.patch(
 );
 subStaffRouter.get("/plan", asyncHandler(subStaffController.getPlanGrid));
 subStaffRouter.post("/plan/generate", validate(generatePlanSchema), asyncHandler(subStaffController.generatePlan));
+subStaffRouter.post("/plan/post", validate(generatePlanSchema), asyncHandler(subStaffController.postMonth));
+subStaffRouter.post("/plan/unpost", validate(generatePlanSchema), asyncHandler(subStaffController.unpostMonth));
 subStaffRouter.patch("/:id/plan", validate(setPlanDaySchema), asyncHandler(subStaffController.setPlanDay));
 subStaffRouter.patch(
   "/:id/plan/confirm",

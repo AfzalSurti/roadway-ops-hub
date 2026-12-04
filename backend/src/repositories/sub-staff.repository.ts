@@ -150,6 +150,38 @@ export const subStaffRepository = {
     );
   },
 
+  /** Posts / unposts / adjusts months atomically: each item updates the assignment's Used MM (and,
+   * when given, its Last Billed Month / Date — null clears) and its plan row's posting fields. */
+  applyPosting(
+    items: Array<{
+      planId: string;
+      assignmentId: string;
+      usedMm: number;
+      lastBilledMonth?: Date | null;
+      lastBilledDate?: Date | null;
+      plan: {
+        postedMm?: number;
+        postedAt?: Date | null;
+        prevLastBilledMonth?: Date | null;
+        prevLastBilledDate?: Date | null;
+      };
+    }>
+  ) {
+    return prisma.$transaction(
+      items.flatMap((i) => [
+        prisma.subStaffAssignment.update({
+          where: { id: i.assignmentId },
+          data: {
+            usedMm: i.usedMm,
+            ...(i.lastBilledMonth !== undefined ? { lastBilledMonth: i.lastBilledMonth } : {}),
+            ...(i.lastBilledDate !== undefined ? { lastBilledDate: i.lastBilledDate } : {})
+          }
+        }),
+        prisma.subStaffInputPlan.update({ where: { id: i.planId }, data: i.plan })
+      ])
+    );
+  },
+
   /** Several per-record updates (each with its own derived values) applied atomically. */
   updateManyIndividually(updates: Array<{ id: string; data: Prisma.SubStaffAssignmentUncheckedUpdateInput }>) {
     return prisma.$transaction(

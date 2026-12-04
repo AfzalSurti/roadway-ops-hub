@@ -1659,6 +1659,21 @@ export const api = {
     return request<SubStaffPlanRow[]>(`/sub-staff/plan?year=${year}&month=${month}`);
   },
 
+  /** Adds the month's confirmed days to each person's Used MM and moves their Last Billed Month / Date. */
+  postSubStaffMonth(year: number, month: number) {
+    return request<{ postedCount: number; totalMm: number }>("/sub-staff/plan/post", {
+      method: "POST",
+      body: JSON.stringify({ year, month })
+    });
+  },
+
+  unpostSubStaffMonth(year: number, month: number) {
+    return request<{ unpostedCount: number }>("/sub-staff/plan/unpost", {
+      method: "POST",
+      body: JSON.stringify({ year, month })
+    });
+  },
+
   generateSubStaffPlan(year: number, month: number) {
     return request<SubStaffPlanRow[]>("/sub-staff/plan/generate", {
       method: "POST",

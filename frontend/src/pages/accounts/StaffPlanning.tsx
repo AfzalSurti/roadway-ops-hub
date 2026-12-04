@@ -172,6 +172,38 @@ export default function StaffPlanning() {
     onError: (error) => toast.error(error instanceof Error ? error.message : "Failed to generate plan")
   });
 
+  // Posting a month's confirmed days into Used MM (and Last Billed Month / Date) — once per row.
+  const isVacantRow = (r: (typeof planRows)[number]) => r.assignment.status === "LEFT" || isOpenSlotName(r.assignment.staffName);
+  const postableRows = planRows.filter(
+    (r) => !isVacantRow(r) && !r.autoPlanned && !r.postedAt && r.plannedDaysConstruction + r.plannedDaysDlp > 0
+  );
+  const postableMm = postableRows.reduce((s, r) => s + (r.plannedDaysConstruction + r.plannedDaysDlp) / 30, 0);
+  const postedRows = planRows.filter((r) => r.postedAt);
+  const invalidateAfterPosting = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["sub-staff-plan"] }),
+      queryClient.invalidateQueries({ queryKey: ["sub-staff-assignments"] }),
+      queryClient.invalidateQueries({ queryKey: ["sub-staff-project-profile"] }),
+      queryClient.invalidateQueries({ queryKey: ["sub-staff-profile"] }),
+      queryClient.invalidateQueries({ queryKey: ["sub-staff-project-periods"] })
+    ]);
+  const postMonthMutation = useMutation({
+    mutationFn: () => api.postSubStaffMonth(planYear, planMonth),
+    onSuccess: async (r) => {
+      toast.success(`Posted ${r.postedCount} row(s) — ${r.totalMm.toFixed(2)} MM added to Used MM`);
+      await invalidateAfterPosting();
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not post")
+  });
+  const unpostMonthMutation = useMutation({
+    mutationFn: () => api.unpostSubStaffMonth(planYear, planMonth),
+    onSuccess: async (r) => {
+      toast.success(`Posting undone for ${r.unpostedCount} row(s)`);
+      await invalidateAfterPosting();
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not undo")
+  });
+
   const setPlanDayMutation = useMutation({
     mutationFn: ({
       assignmentId,
@@ -450,6 +482,42 @@ export default function StaffPlanning() {
               <Download className="h-4 w-4" />
               Staff Plans PDF ({planByPerson.length})
             </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="gap-1.5"
+              disabled={postableRows.length === 0 || postMonthMutation.isPending}
+              title="Adds each confirmed (or hand-edited) row's days / 30 to that person's Used MM and sets their Last Billed Month / Date to this month. Each row is posted only once."
+              onClick={() => {
+                const label = `${MONTH_NAMES[planMonth - 1]} ${planYear}`;
+                if (
+                  window.confirm(
+                    `Post ${label}: add ${postableMm.toFixed(2)} MM to Used MM across ${postableRows.length} confirmed row(s), ` +
+                      `and set their Last Billed Month / Date to ${label}?\n\nUnconfirmed rows are not posted. This can be undone.`
+                  )
+                ) {
+                  postMonthMutation.mutate();
+                }
+              }}
+            >
+              Post {MONTH_NAMES[planMonth - 1].slice(0, 3)} to Used MM
+              {postableRows.length ? ` (${postableRows.length})` : ""}
+            </Button>
+            {postedRows.length ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="gap-1.5 text-muted-foreground"
+                disabled={unpostMonthMutation.isPending}
+                onClick={() => {
+                  if (window.confirm(`Undo the ${MONTH_NAMES[planMonth - 1]} ${planYear} posting for ${postedRows.length} row(s)? Their Used MM and Last Billed dates go back.`)) {
+                    unpostMonthMutation.mutate();
+                  }
+                }}
+              >
+                Undo posting ({postedRows.length})
+              </Button>
+            ) : null}
           </div>
           <div className="glass-panel p-4 flex flex-wrap items-center gap-3">
             <SearchableSelect

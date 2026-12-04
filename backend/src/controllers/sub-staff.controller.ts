@@ -86,6 +86,16 @@ export const subStaffController = {
     return sendSuccess(res, result);
   },
 
+  async postMonth(req: Request, res: Response) {
+    const result = await subStaffService.postMonth(req.body.year, req.body.month);
+    return sendSuccess(res, result);
+  },
+
+  async unpostMonth(req: Request, res: Response) {
+    const result = await subStaffService.unpostMonth(req.body.year, req.body.month);
+    return sendSuccess(res, result);
+  },
+
   async setPlanDay(req: Request, res: Response) {
     const result = await subStaffService.setPlanDay(
       req.params.id,

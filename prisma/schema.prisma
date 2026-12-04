@@ -1266,6 +1266,14 @@ model SubStaffInputPlan {
   plannedDaysConstruction Float              @default(0)
   plannedDaysDlp          Float              @default(0)
   autoPlanned             Boolean            @default(true)
+  /// MM this month's days added to the person's Used MM when the month was posted (days / 30); kept
+  /// so a later edit adjusts Used MM by the difference and Undo takes back exactly this much.
+  postedMm                Float              @default(0)
+  /// When the month was posted to Used MM — null while not posted.
+  postedAt                DateTime?
+  /// The assignment's Last Billed Month / Date before posting moved them to this month, for Undo.
+  prevLastBilledMonth     DateTime?
+  prevLastBilledDate      DateTime?
   createdAt               DateTime           @default(now())
   updatedAt               DateTime           @updatedAt
   assignment              SubStaffAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)

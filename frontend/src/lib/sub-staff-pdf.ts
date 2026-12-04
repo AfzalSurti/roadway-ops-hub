@@ -45,6 +45,16 @@ function formatDate(value: string | null) {
 
 const PHASE_LABEL: Record<string, string> = { CONSTRUCTION: "Construction", DLP: "DLP", COMPLETED: "Completed" };
 
+/** "01-08 Dec" for a planned date range (dates are stored at noon UTC). */
+function scheduleText(schedule: { from: string; to: string } | null | undefined) {
+  if (!schedule) return "-";
+  const from = new Date(schedule.from);
+  const to = new Date(schedule.to);
+  const month = to.toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" });
+  const d = (x: Date) => String(x.getUTCDate()).padStart(2, "0");
+  return from.getTime() === to.getTime() ? `${d(from)} ${month}` : `${d(from)}-${d(to)} ${month}`;
+}
+
 function sanitizeFilePart(value: string) {
   return value.trim().replace(/[^\w-]+/g, "_").replace(/_+/g, "_") || "report";
 }
@@ -163,11 +173,12 @@ export function downloadSiteMonthlyPlanReport(
   drawSummaryStrip(doc, `${rows.length} staff designation record(s)   |   Total planned days: ${totalDays.toFixed(1)}`);
   autoTable(doc, {
     startY: 40,
-    head: [["Staff Name", "Designation", "Phase", "Construction Days", "DLP Days", "Total Days", "Confirmed"]],
+    head: [["Staff Name", "Designation", "Phase", "Dates", "Construction Days", "DLP Days", "Total Days", "Confirmed"]],
     body: rows.map((row) => [
       row.assignment.staffName,
       row.assignment.designation || "-",
       PHASE_LABEL[row.metrics.currentPhase] ?? "-",
+      scheduleText(row.schedule),
       row.plannedDaysConstruction.toFixed(1),
       row.plannedDaysDlp.toFixed(1),
       (row.plannedDaysConstruction + row.plannedDaysDlp).toFixed(1),
@@ -225,6 +236,7 @@ export function downloadStaffMonthlyPlanReport(
           "Project",
           "Designation",
           "Phase",
+          "Dates",
           "Staff Bal. MM (Constr.)",
           "Staff Bal. MM (DLP)",
           "Proj. Rem. Months (Constr.)",
@@ -248,6 +260,7 @@ export function downloadStaffMonthlyPlanReport(
             r.assignment.siteName || "-",
             r.assignment.designation || "-",
             PHASE_LABEL[m.currentPhase] ?? "-",
+            scheduleText(r.schedule),
             m.staffBalanceMmConstruction.toFixed(2),
             m.staffBalanceMmDlp.toFixed(2),
             m.remainingConsMonths.toFixed(2),
@@ -260,22 +273,23 @@ export function downloadStaffMonthlyPlanReport(
             r.autoPlanned ? "No" : "Yes"
           ];
         }),
-        ["Total", "", "", "", "", "", "", "", cons.toFixed(1), dlp.toFixed(1), (cons + dlp).toFixed(1), "", ""]
+        ["Total", "", "", "", "", "", "", "", "", cons.toFixed(1), dlp.toFixed(1), (cons + dlp).toFixed(1), "", ""]
       ],
       theme: "grid",
       margin: { left: MARGIN, right: MARGIN },
       styles: { ...TABLE_BODY_STYLES, fontSize: 7.5 },
       headStyles: { ...TABLE_HEAD_STYLES, fontSize: 7.5 },
       columnStyles: {
-        0: { cellWidth: 42 },
-        3: { halign: "right" },
+        0: { cellWidth: 40 },
+        3: { cellWidth: 20 },
         4: { halign: "right" },
         5: { halign: "right" },
         6: { halign: "right" },
         7: { halign: "right" },
         8: { halign: "right" },
         9: { halign: "right" },
-        10: { halign: "right" }
+        10: { halign: "right" },
+        11: { halign: "right" }
       },
       didParseCell: (data) => {
         if (data.section === "body" && data.row.index === rows.length) {

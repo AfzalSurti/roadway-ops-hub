@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Info, Search, Wand2 } from "lucide-react";
 import type { SubStaffPhase, SubStaffPlanRow } from "@/lib/domain";
+import { formatScheduleRange } from "@/lib/sub-staff-ui";
 
 function money(value: number) {
   return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(value || 0);
@@ -80,7 +81,7 @@ export function SubStaffPlanTable({
     }
   };
 
-  const columnCount = 13 + (onConfirmPlanDay ? 1 : 0) + (budgetScope === "independent" ? 1 : 0);
+  const columnCount = 14 + (onConfirmPlanDay ? 1 : 0) + (budgetScope === "independent" ? 1 : 0);
 
   return (
     <div className="space-y-2">
@@ -106,6 +107,9 @@ export function SubStaffPlanTable({
               <th className="text-right p-2 font-medium">Constr. Suggested Days</th>
               <th className="text-right p-2 font-medium">DLP Suggested Days</th>
               <th className="text-right p-2 font-medium">Potential Loss</th>
+              <th className="text-left p-2 font-medium" title="The planned days as calendar dates, across all of this person's sites">
+                Dates
+              </th>
               <th className="text-right p-2 font-medium w-28">Construction Planned Days</th>
               <th className="text-right p-2 font-medium w-28">DLP Planned Days</th>
               {onConfirmPlanDay ? <th className="text-center p-2 font-medium">Confirmed</th> : null}
@@ -193,6 +197,13 @@ export function SubStaffPlanTable({
                         );
                       })()}
                     </td>
+                    <td className="p-2 whitespace-nowrap tabular-nums">
+                      {row.schedule ? (
+                        <span title={`${row.schedule.days} calendar day(s)`}>{formatScheduleRange(row.schedule)}</span>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
                     <td className="p-2 text-right">
                       <Input
                         type="number"
@@ -235,10 +246,22 @@ export function SubStaffPlanTable({
                         <input
                           type="checkbox"
                           checked={!row.autoPlanned}
+                          disabled={Boolean(row.postedAt)}
                           onChange={(e) => onConfirmPlanDay(row.assignment.id, e.target.checked)}
-                          title="Lock this row so Generate/Refresh never rewrites it"
+                          title={
+                            row.postedAt
+                              ? "Posted to Used MM — undo the month's posting to unconfirm"
+                              : "Lock this row so Generate/Refresh never rewrites it"
+                          }
                           className="h-4 w-4"
                         />
+                        {row.postedAt ? (
+                          <div className="mt-1">
+                            <Badge variant="outline" className="whitespace-nowrap text-[10px] border-emerald-500/40 text-emerald-700 dark:text-emerald-400">
+                              Posted {row.postedMm.toFixed(2)} MM
+                            </Badge>
+                          </div>
+                        ) : null}
                       </td>
                     ) : null}
                     {budgetScope === "independent" ? (

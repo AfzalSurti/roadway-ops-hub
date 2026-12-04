@@ -61,3 +61,13 @@ export function remainingMmBySide(row: {
     unsplit: 0
   };
 }
+
+/** "01–08 Dec" for a planned date range (dates are stored at noon UTC). */
+export function formatScheduleRange(schedule: { from: string; to: string } | null) {
+  if (!schedule) return "";
+  const from = new Date(schedule.from);
+  const to = new Date(schedule.to);
+  const month = to.toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" });
+  const d = (x: Date) => String(x.getUTCDate()).padStart(2, "0");
+  return from.getTime() === to.getTime() ? `${d(from)} ${month}` : `${d(from)}–${d(to)} ${month}`;
+}
