@@ -16,6 +16,8 @@ const PHASE_BADGE: Record<SubStaffPhase, { label: string; className: string }> =
   COMPLETED: { label: "Completed", className: "bg-muted text-muted-foreground border-border/50" }
 };
 
+const CLIENT_SHORT: Record<string, string> = { MORTH: "MORTH", NHAI: "NHAI", NH_DIVISION: "NH Division", OTHER: "Other" };
+
 export function PhaseBadge({ phase }: { phase: SubStaffPhase }) {
   const { label, className } = PHASE_BADGE[phase];
   return (
@@ -164,7 +166,7 @@ export function SubStaffPlanTable({
                       ) : null}
                       {budgetUsedElsewhere ? (
                         <div className="text-[11px] text-muted-foreground mt-0.5">
-                          Budget used by another project this month
+                          30 days used by another {CLIENT_SHORT[row.assignment.clientCategory] ?? ""} site this month
                         </div>
                       ) : null}
                       {row.planNote ? (

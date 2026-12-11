@@ -1597,10 +1597,40 @@ export const subStaffService = {
    * plus the recommended split and a plain-language explanation of how it was worked out. */
   async getPlanGrid(year: number, month: number) {
     const asOf = new Date(Date.UTC(year, month - 1, 1, 12, 0, 0));
-    const assignments = await this._planAssignments(asOf);
+    let assignments = await this._planAssignments(asOf);
     const allocations = new Map<string, PlanAllocation>();
     for (const group of groupByStaff(assignments)) {
       for (const [id, allocation] of allocatePersonMonth(group, year, month, asOf)) allocations.set(id, allocation);
+    }
+
+    // Rows nobody has confirmed or edited by hand follow the planner automatically: if their saved days
+    // differ from the current split (e.g. saved before NHAI and MORTH got separate 30-day months, or
+    // after balances / billing dates changed), they're brought up to date here — no need to remember
+    // Generate / Refresh. Confirmed, hand-edited and posted rows are never touched.
+    const syncWrites: Array<Promise<unknown>> = [];
+    for (const row of assignments) {
+      const allocation = allocations.get(row.id);
+      if (!allocation || allocation.locked) continue;
+      const plan = row.inputPlans.find((p) => p.year === year && p.month === month);
+      if (plan && !plan.autoPlanned) continue;
+      const cons = plan?.plannedDaysConstruction ?? 0;
+      const dlp = plan?.plannedDaysDlp ?? 0;
+      const differs =
+        Math.abs(cons - allocation.plannedDaysConstruction) > 0.005 || Math.abs(dlp - allocation.plannedDaysDlp) > 0.005;
+      if (!differs) continue;
+      syncWrites.push(
+        subStaffRepository.upsertPlan(
+          row.id,
+          year,
+          month,
+          { plannedDaysConstruction: allocation.plannedDaysConstruction, plannedDaysDlp: allocation.plannedDaysDlp },
+          true
+        )
+      );
+    }
+    if (syncWrites.length) {
+      await Promise.all(syncWrites);
+      assignments = await this._planAssignments(asOf);
     }
     // Calendar dates for each person's saved days, worked out across all their sites at once — so a
     // project's view shows the same dates as the person's.

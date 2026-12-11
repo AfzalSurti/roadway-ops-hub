@@ -351,17 +351,34 @@ export function StaffProfileDialog({
                   No active assignments for this person in this month.
                 </p>
               ) : (
-                <SubStaffPlanTable
-                  planYear={planYear}
-                  planMonth={planMonth}
-                  onEditPlanDates={(assignmentId, from, to) => setPlanDatesMutation.mutate({ assignmentId, from, to })}
-                  rows={personMonthRows}
-                  firstColumnLabel="Project"
-                  renderFirstColumn={(row) => row.assignment.siteName || "—"}
-                  onEditPlanDay={(assignmentId, field, value) => setPlanDayMutation.mutate({ assignmentId, field, value })}
-                  onConfirmPlanDay={(assignmentId, confirmed) => confirmPlanDayMutation.mutate({ assignmentId, confirmed })}
-                  budgetScope="person"
-                />
+                // One table per client type — NHAI, MORTH, NH Division and Other each have their own 30 days.
+                <div className="space-y-4">
+                  {(["NHAI", "MORTH", "NH_DIVISION", "OTHER"] as SubStaffClientCategory[])
+                    .map((client) => ({ client, rows: personMonthRows.filter((r) => r.assignment.clientCategory === client) }))
+                    .filter((g) => g.rows.length > 0)
+                    .map(({ client, rows: clientRows }) => {
+                      const days = clientRows.reduce((sum, r) => sum + r.plannedDaysConstruction + r.plannedDaysDlp, 0);
+                      return (
+                        <div key={client} className="space-y-1.5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-semibold">{CLIENT_NAME[client]} sites</span>
+                            <Badge variant={days > 30.05 ? "destructive" : "secondary"}>{days.toFixed(1)} / 30 days</Badge>
+                          </div>
+                          <SubStaffPlanTable
+                            planYear={planYear}
+                            planMonth={planMonth}
+                            onEditPlanDates={(assignmentId, from, to) => setPlanDatesMutation.mutate({ assignmentId, from, to })}
+                            rows={clientRows}
+                            firstColumnLabel="Project"
+                            renderFirstColumn={(row) => row.assignment.siteName || "—"}
+                            onEditPlanDay={(assignmentId, field, value) => setPlanDayMutation.mutate({ assignmentId, field, value })}
+                            onConfirmPlanDay={(assignmentId, confirmed) => confirmPlanDayMutation.mutate({ assignmentId, confirmed })}
+                            budgetScope="person"
+                          />
+                        </div>
+                      );
+                    })}
+                </div>
               )}
             </div>
 
