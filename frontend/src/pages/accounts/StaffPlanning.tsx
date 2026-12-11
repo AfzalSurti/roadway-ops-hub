@@ -83,6 +83,7 @@ export default function StaffPlanning() {
   const [solutionStaffName, setSolutionStaffName] = useState<string | null>(null);
   const [solutionCategory, setSolutionCategory] = useState<SubStaffClientCategory | undefined>(undefined);
   const [mainTab, setMainTab] = useState("data-entry");
+  const [profileClient, setProfileClient] = useState<SubStaffClientCategory | undefined>(undefined);
   const [reassignmentAssignmentId, setReassignmentAssignmentId] = useState<string | null>(null);
   const [showDataCleanup, setShowDataCleanup] = useState(false);
 
@@ -398,7 +399,10 @@ export default function StaffPlanning() {
                 <button
                   type="button"
                   className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
-                  onClick={() => setProfileStaffName(clash.staffName)}
+                  onClick={() => {
+                    setProfileClient(clash.clientCategory);
+                    setProfileStaffName(clash.staffName);
+                  }}
                 >
                   {clash.staffName}
                 </button>
@@ -529,7 +533,10 @@ export default function StaffPlanning() {
                 entries={assignments}
                 projectFilter={searchProject}
                 onOpenEdit={openEdit}
-                onOpenStaff={setProfileStaffName}
+                onOpenStaff={(name) => {
+              setProfileClient(undefined);
+              setProfileStaffName(name);
+            }}
                 onOpenProject={setProfileProjectName}
               />
             )}
@@ -715,7 +722,10 @@ export default function StaffPlanning() {
                             <button
                               type="button"
                               className="font-medium text-sm underline underline-offset-2 hover:text-primary"
-                              onClick={() => setProfileStaffName(staffName)}
+                              onClick={() => {
+                                setProfileClient(first.clientCategory);
+                                setProfileStaffName(staffName);
+                              }}
                             >
                               {staffName}
                             </button>
@@ -817,7 +827,10 @@ export default function StaffPlanning() {
 
         <TabsContent value="roster" className="pt-4">
           <TpiRosterPanel
-            onOpenStaff={setProfileStaffName}
+            onOpenStaff={(name) => {
+              setProfileClient(undefined);
+              setProfileStaffName(name);
+            }}
             onAddToProject={(name, designation, siteName) => {
               const project = projectOptions.find(
                 (p) => p.name.trim().toLowerCase() === siteName.trim().toLowerCase()
@@ -918,6 +931,8 @@ export default function StaffPlanning() {
       <StaffProfileDialog
         staffName={profileStaffName}
         onClose={() => setProfileStaffName(null)}
+        // Opened from a client tab / clash / card: only that client's sites. From "All Clients": everything.
+        clientCategory={profileClient ?? (bannerCategory === "ALL" ? undefined : bannerCategory)}
         designationFilter={searchDesignation}
         projectFilter={searchProject}
       />

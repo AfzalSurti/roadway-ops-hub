@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "@/lib/api";
+import type { SubStaffClientCategory } from "@/lib/domain";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -60,14 +61,20 @@ function MonthTooltip({ active, payload }: { active?: boolean; payload?: Array<{
 
 /** Full picture of one person: every site/designation they're on, Active and Left — not just the one
  * row you clicked. Opened from the Data Entry table, the Planning view, and the clash banner. */
+const CLIENT_NAME: Record<SubStaffClientCategory, string> = { MORTH: "MORTH", NHAI: "NHAI", NH_DIVISION: "NH Division", OTHER: "Other" };
+
 export function StaffProfileDialog({
   staffName,
   onClose,
   designationFilter = "",
-  projectFilter = ""
+  projectFilter = "",
+  clientCategory
 }: {
   staffName: string | null;
   onClose: () => void;
+  /** Opened from a client tab (NHAI, MORTH, ...): show only that client's sites, totals and plan —
+   * each client is planned on its own 30 days. Omit to show every client. */
+  clientCategory?: SubStaffClientCategory;
   /** Mirrors the Data Entry / Planning page filters, so the month-by-month breakdown below reflects
    * what the user was already looking at, not every assignment this person has. */
   designationFilter?: string;
@@ -123,7 +130,11 @@ export function StaffProfileDialog({
   });
 
   const normalized = staffName?.trim().toLowerCase();
-  const matches = rows.filter((r) => r.staffName.trim().toLowerCase() === normalized);
+  const [showAllClients, setShowAllClients] = useState(false);
+  useEffect(() => setShowAllClients(false), [staffName, clientCategory]);
+  const onlyClient = clientCategory && !showAllClients ? clientCategory : undefined;
+  const allMatches = rows.filter((r) => r.staffName.trim().toLowerCase() === normalized);
+  const matches = onlyClient ? allMatches.filter((r) => r.clientCategory === onlyClient) : allMatches;
   const totalMm = matches.reduce((s, r) => s + r.totalMm, 0);
   const usedMm = matches.reduce((s, r) => s + r.usedMm, 0);
 
@@ -143,8 +154,13 @@ export function StaffProfileDialog({
   // Every project this person is on this month (ignoring page filters) — the attendance plan PDF needs
   // the whole 30-day picture, not just the filtered rows.
   const personMonthRows = useMemo(
-    () => planRows.filter((r) => r.assignment.staffName.trim().toLowerCase() === normalized),
-    [planRows, normalized]
+    () =>
+      planRows.filter(
+        (r) =>
+          r.assignment.staffName.trim().toLowerCase() === normalized &&
+          (!onlyClient || r.assignment.clientCategory === onlyClient)
+      ),
+    [planRows, normalized, onlyClient]
   );
 
   // No MM left to plan on any active site (MM used up, or every project's period is over): this person
@@ -161,7 +177,34 @@ export function StaffProfileDialog({
         <DialogHeader>
           <DialogTitle>{staffName}</DialogTitle>
           <DialogDescription>
-            {matches.length} assignment(s) across all sites — Total MM {totalMm.toFixed(2)} · Used{" "}
+            {onlyClient ? (
+              <>
+                <span className="font-medium text-foreground">{CLIENT_NAME[onlyClient]} sites only</span>
+                {allMatches.length > matches.length ? (
+                  <button
+                    type="button"
+                    className="mx-1.5 underline underline-offset-2 hover:text-foreground"
+                    onClick={() => setShowAllClients(true)}
+                  >
+                    show all {allMatches.length} (all clients)
+                  </button>
+                ) : null}
+                {" · "}
+              </>
+            ) : clientCategory && showAllClients ? (
+              <>
+                <span className="font-medium text-foreground">All clients</span>
+                <button
+                  type="button"
+                  className="mx-1.5 underline underline-offset-2 hover:text-foreground"
+                  onClick={() => setShowAllClients(false)}
+                >
+                  back to {CLIENT_NAME[clientCategory]} only
+                </button>
+                {" · "}
+              </>
+            ) : null}
+            {matches.length} assignment(s){onlyClient ? "" : " across all sites"} — Total MM {totalMm.toFixed(2)} · Used{" "}
             {usedMm.toFixed(2)} · Balance {(totalMm - usedMm).toFixed(2)}
             {filtersActive ? " · breakdown below matches your current page filters" : null}
             {" · click a Total MM or Used MM value below to correct it directly"}
