@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import type { SubStaffClashSolution } from "@/lib/domain";
+import type { SubStaffClashSolution, SubStaffClientCategory } from "@/lib/domain";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +14,8 @@ const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December"
 ];
+
+const CLIENT_NAME: Record<SubStaffClientCategory, string> = { MORTH: "MORTH", NHAI: "NHAI", NH_DIVISION: "NH Division", OTHER: "Other" };
 
 type EditableAllocation = SubStaffClashSolution["allocations"][number];
 
@@ -28,10 +30,13 @@ export function ClashSolutionDialog({
   staffName,
   onClose,
   initialYear,
-  initialMonth
+  initialMonth,
+  clientCategory
 }: {
   staffName: string | null;
   onClose: () => void;
+  /** Only this client type's sites are split (NHAI and MORTH each have their own 30 days). */
+  clientCategory?: SubStaffClientCategory;
   /** The month being planned on the page — the popup opens on it instead of always "today". */
   initialYear?: number;
   initialMonth?: number;
@@ -52,10 +57,10 @@ export function ClashSolutionDialog({
     }
   }, [staffName, initialYear, initialMonth]);
 
-  const savedKey = ["sub-staff-clash-solution", staffName, year, month] as const;
+  const savedKey = ["sub-staff-clash-solution", staffName, year, month, clientCategory ?? "ALL"] as const;
   const { data: savedData, isLoading: loadingSaved } = useQuery({
     queryKey: savedKey,
-    queryFn: () => api.getSavedSubStaffClashSolution(staffName ?? "", year, month),
+    queryFn: () => api.getSavedSubStaffClashSolution(staffName ?? "", year, month, clientCategory),
     enabled: Boolean(staffName),
     // Reading the saved copy is free, but there's no need to refetch it on every tab refocus either.
     staleTime: Infinity,
@@ -70,7 +75,7 @@ export function ClashSolutionDialog({
   }, [saved]);
 
   const solutionMutation = useMutation({
-    mutationFn: () => api.getSubStaffClashSolution(staffName ?? "", year, month, Boolean(saved)),
+    mutationFn: () => api.getSubStaffClashSolution(staffName ?? "", year, month, Boolean(saved), clientCategory),
     onSuccess: (result) => {
       queryClient.setQueryData(savedKey, { saved: result });
       toast.success(result.fromCache ? "Loaded the saved AI answer" : "New AI suggestion saved for this month");
@@ -80,11 +85,11 @@ export function ClashSolutionDialog({
 
   const applyMutation = useMutation({
     mutationFn: () =>
-      api.applySubStaffClashSolution({ staffName: staffName ?? "", year, month, explanation, allocations }),
+      api.applySubStaffClashSolution({ staffName: staffName ?? "", clientCategory, year, month, explanation, allocations }),
     onSuccess: async () => {
       toast.success("Applied — planned days updated and confirmed for this month");
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["sub-staff-clash-solution", staffName, year, month] }),
+        queryClient.invalidateQueries({ queryKey: ["sub-staff-clash-solution", staffName] }),
         queryClient.invalidateQueries({ queryKey: ["sub-staff-plan", year, month] }),
         queryClient.invalidateQueries({ queryKey: ["sub-staff-project-profile"] }),
         queryClient.invalidateQueries({ queryKey: ["sub-staff-profile"] })
@@ -109,6 +114,7 @@ export function ClashSolutionDialog({
           <DialogTitle className="inline-flex items-center gap-2">
             <Sparkles className="h-5 w-5" />
             AI suggestion for {staffName}
+            {clientCategory ? ` — ${CLIENT_NAME[clientCategory]} sites` : ""}
           </DialogTitle>
           <DialogDescription>
             Proposes how to split this person's days across their competing projects for one month. Each answer

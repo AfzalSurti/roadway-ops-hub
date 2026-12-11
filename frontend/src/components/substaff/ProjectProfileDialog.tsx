@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import type { SubStaffAssignment } from "@/lib/domain";
+import type { SubStaffAssignment, SubStaffClientCategory } from "@/lib/domain";
 import {
   Dialog,
   DialogContent,
@@ -87,6 +87,9 @@ export function ProjectProfileDialog({
   const queryClient = useQueryClient();
   const [replacingAssignment, setReplacingAssignment] = useState<SubStaffAssignment | null>(null);
   const [editingEntry, setEditingEntry] = useState<SubStaffAssignment | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newClient, setNewClient] = useState<SubStaffClientCategory | "">("");
   const [addTemplate, setAddTemplate] = useState<Partial<SubStaffFormState> | null>(null);
   const now = new Date();
   const [planYear, setPlanYear] = useState(now.getFullYear());
@@ -128,6 +131,23 @@ export function ProjectProfileDialog({
     mutationFn: ({ assignmentId, field, value }: { assignmentId: string; field: "totalMm" | "usedMm"; value: number }) =>
       api.updateSubStaffAssignment(assignmentId, { [field]: value }),
     onSuccess: () => invalidateSubStaffViews(queryClient)
+  });
+
+  const renameMutation = useMutation({
+    mutationFn: () =>
+      api.renameSubStaffProject(
+        projectName ?? "",
+        newName.trim() && newName.trim() !== projectName ? newName.trim() : undefined,
+        newClient || undefined
+      ),
+    onSuccess: async (r) => {
+      toast.success(`Updated ${r.updatedCount} staff record(s) — project is now "${r.siteName}"`);
+      setRenaming(false);
+      await invalidateSubStaffViews(queryClient);
+      await queryClient.invalidateQueries({ queryKey: ["projects"] });
+      onClose(); // the popup was opened by the old name — reopen it from the list
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not rename")
   });
 
   const updateBillingMutation = useMutation({
@@ -210,7 +230,59 @@ export function ProjectProfileDialog({
     <Dialog open={Boolean(projectName)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="w-[98vw] max-w-[98vw] h-[96vh] max-h-[96vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{projectName}</DialogTitle>
+          <DialogTitle className="flex flex-wrap items-center gap-2">
+            {projectName}
+            {matches[0] ? (
+              <Badge variant="outline" className="text-[11px]">
+                {{ MORTH: "MORTH", NHAI: "NHAI", NH_DIVISION: "NH Division", OTHER: "Other" }[matches[0].clientCategory]}
+              </Badge>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 text-xs"
+              onClick={() => {
+                setNewName(projectName ?? "");
+                setNewClient(matches[0]?.clientCategory ?? "");
+                setRenaming((v) => !v);
+              }}
+            >
+              Rename / Change Client
+            </Button>
+          </DialogTitle>
+          {renaming ? (
+            <div className="flex flex-wrap items-end gap-2 rounded-xl border border-border/40 bg-secondary/20 p-3">
+              <label className="text-[11px] text-muted-foreground">
+                Project name
+                <input
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  className="block mt-0.5 w-72 px-2 py-1.5 rounded-lg bg-secondary/50 border border-border/50 text-sm text-foreground"
+                />
+              </label>
+              <label className="text-[11px] text-muted-foreground">
+                Client
+                <select
+                  value={newClient}
+                  onChange={(e) => setNewClient(e.target.value as SubStaffClientCategory)}
+                  className="block mt-0.5 px-2 py-1.5 rounded-lg bg-secondary/50 border border-border/50 text-sm text-foreground"
+                >
+                  <option value="NHAI">NHAI</option>
+                  <option value="MORTH">MORTH</option>
+                  <option value="NH_DIVISION">NH Division</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </label>
+              <Button size="sm" disabled={renameMutation.isPending || !newName.trim()} onClick={() => renameMutation.mutate()}>
+                Save for all {matches.length} record(s)
+              </Button>
+              <p className="basis-full text-[11px] text-muted-foreground">
+                Renames the project everywhere (staff records and the project itself) and sets the client for all its staff.
+                If the new name already exists as another project, use Fix Duplicates to merge them.
+              </p>
+            </div>
+          ) : null}
           <DialogDescription>
             {matches.length} staff record(s) on this project — Total MM {totalMm.toFixed(2)} · Used{" "}
             {usedMm.toFixed(2)} · Balance {(totalMm - usedMm).toFixed(2)}

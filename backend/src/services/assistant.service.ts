@@ -10,6 +10,9 @@ import { userRepository } from "../repositories/user.repository.js";
 import { userService } from "./user.service.js";
 import { templateService } from "./template.service.js";
 import { notificationService } from "./notification.service.js";
+import { subStaffRepository } from "../repositories/sub-staff.repository.js";
+import { tpiStaffRepository } from "../repositories/tpi-staff.repository.js";
+import { computeMetrics, normalizeStaffName } from "./sub-staff.service.js";
 
 type PlannerResult = {
   action: AssistantAction;
@@ -38,11 +41,69 @@ type AssistantAction =
   | "SHOW_PENDING_TASK_DETAILS"
   | "DOWNLOAD_EMPLOYEE_REPORT"
   | "GENERAL_QUERY"
+  | "STAFF_PROJECTS"
   | "HELP"
   | "UNKNOWN";
 
 const ACTION_HELP_TEXT =
-  "I can help with: create project, create task, add team member, list projects, list tasks, show employee performance, show pending tasks this month, and download an employee report.";
+  "I can help with: create project, create task, add team member, list projects, list tasks, show employee performance, show pending tasks this month, download an employee report, and show which projects a staff member is deployed on (e.g. \"Aarti Barad projects\").";
+
+const CLIENT_LABEL: Record<string, string> = { MORTH: "MORTH", NHAI: "NHAI", NH_DIVISION: "NH Division", OTHER: "Other" };
+
+/**
+ * Finds a staff member named in a chat message (staff register + TPI roster), ignoring case, extra
+ * spaces and dots. The longest matching name wins, so "Rahul Jani" beats "Rahul".
+ */
+async function findStaffInMessage(message: string): Promise<string | null> {
+  const text = ` ${normalizeStaffName(message).replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ")} `;
+  const [registerNames, roster] = await Promise.all([subStaffRepository.distinctStaffNames(), tpiStaffRepository.list()]);
+  const candidates = [...registerNames, ...roster.map((m) => m.name)];
+  let best: string | null = null;
+  for (const name of candidates) {
+    const key = normalizeStaffName(name).replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
+    if (key.length < 4 || key.includes("to be name")) continue;
+    if (text.includes(` ${key} `) && (!best || key.length > normalizeStaffName(best).length)) best = name;
+  }
+  return best;
+}
+
+/** "Which projects is X on?" — every staff-register record for that person, grouped by client type. */
+async function describeStaffProjects(staffName: string): Promise<string> {
+  const key = normalizeStaffName(staffName);
+  const rows = (await subStaffRepository.list({})).filter((r) => normalizeStaffName(r.staffName) === key);
+  if (rows.length === 0) {
+    const onRoster = (await tpiStaffRepository.list()).find((m) => normalizeStaffName(m.name) === key);
+    return onRoster
+      ? `${onRoster.name}${onRoster.designation ? ` (${onRoster.designation})` : ""} is on the TPI roster but not on any project in the staff register.`
+      : `I couldn't find ${staffName} in the staff register.`;
+  }
+  const asOf = new Date();
+  const phaseLabel: Record<string, string> = { CONSTRUCTION: "Construction", DLP: "DLP", COMPLETED: "Completed" };
+  const active = rows.filter((r) => r.status === "ACTIVE");
+  const lines: string[] = [
+    `${rows[0].staffName} — ${active.length} active project(s)${rows.length > active.length ? `, ${rows.length - active.length} left` : ""}:`
+  ];
+  const byClient = new Map<string, typeof rows>();
+  for (const r of rows) {
+    const list = byClient.get(r.clientCategory) ?? [];
+    list.push(r);
+    byClient.set(r.clientCategory, list);
+  }
+  for (const [client, list] of byClient) {
+    lines.push(``, `${CLIENT_LABEL[client] ?? client}:`);
+    list
+      .sort((a, b) => Number(a.status !== "ACTIVE") - Number(b.status !== "ACTIVE") || a.siteName.localeCompare(b.siteName))
+      .forEach((r, i) => {
+        const m = computeMetrics(r, asOf);
+        const balance = Math.round((r.totalMm - r.usedMm) * 100) / 100;
+        lines.push(
+          `${i + 1}. ${r.siteName} — ${r.designation || "-"} — ${phaseLabel[m.currentPhase] ?? m.currentPhase}, balance ${balance} MM` +
+            (r.status === "LEFT" ? " (left)" : "")
+        );
+      });
+  }
+  return lines.join("\n");
+}
 
 function normalizeText(input: unknown): string {
   return typeof input === "string" ? input.trim() : "";
@@ -398,7 +459,7 @@ async function planWithGroq(message: string, conversation: ChatMessage[]): Promi
   const systemPrompt = [
     "You are an assistant that converts chat into a strict JSON command.",
     "Return JSON only.",
-    "Actions: CREATE_PROJECT, CREATE_TASK, CREATE_EMPLOYEE, ADD_COMMENT, LIST_PROJECTS, LIST_TASKS, EMPLOYEE_PERFORMANCE, PENDING_TASKS_MONTH, SHOW_PENDING_TASK_DETAILS, DOWNLOAD_EMPLOYEE_REPORT, GENERAL_QUERY, HELP, UNKNOWN.",
+    "Actions: CREATE_PROJECT, CREATE_TASK, CREATE_EMPLOYEE, ADD_COMMENT, LIST_PROJECTS, LIST_TASKS, EMPLOYEE_PERFORMANCE, PENDING_TASKS_MONTH, SHOW_PENDING_TASK_DETAILS, DOWNLOAD_EMPLOYEE_REPORT, STAFF_PROJECTS, GENERAL_QUERY, HELP, UNKNOWN.",
     "For CREATE_PROJECT arguments: name, description.",
     "For CREATE_TASK arguments: title, description, project, assignedToEmail, assignedToName, allocatedAt, allottedDays.",
     "For CREATE_EMPLOYEE arguments: name, email, password, passwordMode (AUTO|MANUAL).",
@@ -409,6 +470,7 @@ async function planWithGroq(message: string, conversation: ChatMessage[]): Promi
     "For PENDING_TASKS_MONTH arguments: no fields needed.",
     "For SHOW_PENDING_TASK_DETAILS arguments: no fields needed.",
     "For DOWNLOAD_EMPLOYEE_REPORT arguments: employeeName, employeeEmail, format (pdf|excel|csv).",
+    "For STAFF_PROJECTS arguments: staffName (use for questions about which projects/sites a staff member is on or deployed at).",
     "For GENERAL_QUERY arguments: query (the user's question or statement).",
     "Use GENERAL_QUERY for: questions about features, explanations, how-tos, general inquiries not fitting structured actions.",
     "If user omitted details, keep fields empty or null; do not invent emails.",
@@ -667,6 +729,23 @@ export const assistantService = {
         )
       : planned.arguments ?? {};
     const action = useDraft ? input.draft!.action : planned.action;
+
+    // Staff deployment questions ("Aarti Barad projects", "where is X deployed") are answered from the
+    // Sub-Professional Staff register — for the roles that can see Staff Planning.
+    const lookupCandidate =
+      !useDraft && ["STAFF_PROJECTS", "GENERAL_QUERY", "LIST_PROJECTS", "HELP", "UNKNOWN"].includes(action);
+    if (lookupCandidate) {
+      const canSeeStaff = ["ADMIN", "ACCOUNTS"].includes(input.user.role);
+      const named =
+        (await findStaffInMessage(input.message)) ??
+        (action === "STAFF_PROJECTS" ? normalizeText((args as Record<string, unknown>).staffName) || null : null);
+      if (named) {
+        if (!canSeeStaff) {
+          return { status: "completed", action: "STAFF_PROJECTS", reply: "Staff deployment details are only available to Admin and Accounts users." };
+        }
+        return { status: "completed", action: "STAFF_PROJECTS", reply: await describeStaffProjects(named) };
+      }
+    }
 
     switch (action) {
       case "ADD_COMMENT": {

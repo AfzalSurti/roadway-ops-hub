@@ -54,11 +54,13 @@ export const clashSolutionSchema = z.object({
   staffName: z.string().trim().min(1),
   year: z.coerce.number().int().min(2000).max(2100),
   month: z.coerce.number().int().min(1).max(12),
-  regenerate: z.boolean().optional()
+  regenerate: z.boolean().optional(),
+  clientCategory: clientCategory.optional()
 });
 
 export const applyClashSolutionSchema = z.object({
   staffName: z.string().trim().min(1),
+  clientCategory: clientCategory.optional(),
   year: z.coerce.number().int().min(2000).max(2100),
   month: z.coerce.number().int().min(1).max(12),
   explanation: z.string().max(5000).default(""),
@@ -148,4 +150,10 @@ export const setPlanDatesSchema = z.object({
   month: z.coerce.number().int().min(1).max(12),
   from: z.coerce.number().int().min(1).max(31).nullable(),
   to: z.coerce.number().int().min(1).max(31).nullable()
+});
+
+export const renameProjectSchema = z.object({
+  siteName: z.string().trim().min(1).max(200),
+  newName: z.string().trim().max(200).optional(),
+  clientCategory: clientCategory.optional()
 });

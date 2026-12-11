@@ -35,6 +35,14 @@ import { ProjectPeriodsPanel } from "@/components/substaff/ProjectPeriodsPanel";
 import { TpiRosterPanel } from "@/components/substaff/TpiRosterPanel";
 import { SubStaffRegisterTable } from "@/components/substaff/SubStaffRegisterTable";
 import { isOpenSlotName } from "@/lib/sub-staff-ui";
+import * as XLSX from "xlsx";
+
+const CLIENT_NAME: Record<SubStaffClientCategory, string> = {
+  MORTH: "MORTH",
+  NHAI: "NHAI",
+  NH_DIVISION: "NH Division",
+  OTHER: "Other"
+};
 import { downloadSubStaffImportTemplate } from "@/lib/sub-staff-import";
 import {
   downloadAllStaffPlanReport,
@@ -73,6 +81,8 @@ export default function StaffPlanning() {
   const [profileStaffName, setProfileStaffName] = useState<string | null>(null);
   const [profileProjectName, setProfileProjectName] = useState<string | null>(null);
   const [solutionStaffName, setSolutionStaffName] = useState<string | null>(null);
+  const [solutionCategory, setSolutionCategory] = useState<SubStaffClientCategory | undefined>(undefined);
+  const [mainTab, setMainTab] = useState("data-entry");
   const [reassignmentAssignmentId, setReassignmentAssignmentId] = useState<string | null>(null);
   const [showDataCleanup, setShowDataCleanup] = useState(false);
 
@@ -246,6 +256,63 @@ export default function StaffPlanning() {
     setEditForm(subStaffFormFromEntry(entry));
   }
 
+  // The clash banner follows the client tab you're on (Planning tab -> its client filter, otherwise the
+  // Data Entry client filter). Each clash is already within one client type.
+  const bannerCategory: SubStaffClientCategory | "ALL" = mainTab === "planning" ? planCategoryFilter : categoryFilter;
+  const visibleClashes = (clashReport?.clashes ?? []).filter(
+    (c) => bannerCategory === "ALL" || c.clientCategory === bannerCategory
+  );
+
+  /** Every designation without a person this month (TO BE NAME rows and Left people's open posts). */
+  const downloadOpenPositionsExcel = (category: SubStaffClientCategory | "ALL") => {
+    const rows = planRows.filter(
+      (r) =>
+        (r.assignment.status === "LEFT" || isOpenSlotName(r.assignment.staffName)) &&
+        (category === "ALL" || r.assignment.clientCategory === category)
+    );
+    if (rows.length === 0) {
+      toast.info("No open positions for this client / month");
+      return;
+    }
+    const day = (v: string | null) => (v ? new Date(v).toISOString().slice(0, 10) : "");
+    const data = rows
+      .sort((a, b) => a.assignment.siteName.localeCompare(b.assignment.siteName) || a.assignment.designation.localeCompare(b.assignment.designation))
+      .map((r) => {
+        const a = r.assignment;
+        const m = r.metrics;
+        return {
+          Client: CLIENT_NAME[a.clientCategory],
+          Project: a.siteName,
+          "Project No.": a.projectNumber ?? "",
+          Designation: a.designation,
+          Status: a.status === "LEFT" ? `${a.staffName} left` : "To be named",
+          "Co-Ordinator": a.coOrdinator,
+          Rate: a.rate,
+          "Phase this month": m.currentPhase === "DLP" ? "DLP" : m.currentPhase === "COMPLETED" ? "Completed" : "Construction",
+          "Constr. Period (Months)": a.constructionPeriodMonths,
+          "DLP (Months)": a.dlpMonths,
+          "Commencement Date": day(a.startDate),
+          "Last Billed Date": day(a.lastBilledDate),
+          "MM (Constr.)": a.mmConstruction,
+          "MM (DLP)": a.mmDlp,
+          "Total MM": a.totalMm,
+          "Used MM": a.usedMm,
+          "Balance MM": Math.round((a.totalMm - a.usedMm) * 100) / 100,
+          "Balance MM (this phase)": m.currentPhase === "DLP" ? m.staffBalanceMmDlp : m.staffBalanceMmConstruction,
+          "Months Left (this phase)": m.phaseRemainingMonths,
+          "Days Needed / Month": Math.min(30, m.suggestedDaysPerMonth),
+          [`Planned Days (${MONTH_NAMES[planMonth - 1]} ${planYear})`]: r.plannedDaysConstruction + r.plannedDaysDlp,
+          "Potential Loss (MM)": Math.round((m.lossMmConstruction + m.lossMmDlp) * 100) / 100
+        };
+      });
+    const sheet = XLSX.utils.json_to_sheet(data);
+    sheet["!cols"] = Object.keys(data[0]).map((k) => ({ wch: Math.max(12, Math.min(40, k.length + 2)) }));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, "Open Positions");
+    const label = category === "ALL" ? "All" : CLIENT_NAME[category];
+    XLSX.writeFile(book, `Open-Positions-${label}-${planYear}-${String(planMonth).padStart(2, "0")}.xlsx`);
+  };
+
   const planByPerson = useMemo(() => {
     const nameQ = planSearchName.trim().toLowerCase();
     const designationQ = planSearchDesignation.trim().toLowerCase();
@@ -260,7 +327,10 @@ export default function StaffPlanning() {
       // A vacant position (TO BE NAME, or someone Left whose designation is still needed) is not a
       // person — each gets its own card and its own month, like the server plans it.
       const vacant = row.assignment.status === "LEFT" || isOpenSlotName(row.assignment.staffName);
-      const key = vacant ? `vacant:${row.assignment.id}` : row.assignment.staffName.trim().toLowerCase() || row.assignment.id;
+      // NHAI, MORTH, NH Division and Other each give the person their own 30-day month.
+      const key = vacant
+        ? `vacant:${row.assignment.id}`
+        : `${row.assignment.clientCategory}|${row.assignment.staffName.trim().toLowerCase() || row.assignment.id}`;
       const list = groups.get(key) ?? [];
       list.push(row);
       groups.set(key, list);
@@ -290,11 +360,12 @@ export default function StaffPlanning() {
         </p>
       </div>
 
-      {clashReport && clashReport.clashCount > 0 ? (
+      {visibleClashes.length > 0 ? (
         <div className="glass-panel p-4 mb-4 border border-amber-500/40 bg-amber-500/5">
-          <p className="text-sm font-semibold text-amber-700 dark:text-amber-400 inline-flex items-center gap-2">
+          <p className="text-sm font-semibold text-amber-700 dark:text-amber-400 inline-flex items-center gap-2 flex-wrap">
             <AlertTriangle className="h-4 w-4" />
-            {clashReport.clashCount} staff member(s) on multiple designations/sites
+            {visibleClashes.length} staff member(s) on multiple designations/sites
+            {bannerCategory === "ALL" ? " (NHAI, MORTH, NH Division and Other counted separately)" : ` — ${CLIENT_NAME[bannerCategory]} sites only`}
             <Button
               type="button"
               size="sm"
@@ -302,14 +373,28 @@ export default function StaffPlanning() {
               className="ml-2 h-7 gap-1 text-xs border-amber-500/40"
               disabled={loadingPlan}
               title={`Stay / replace suggestion per person and site for ${MONTH_NAMES[planMonth - 1]} ${planYear} (the month selected on the Planning tab)`}
-              onClick={() => downloadClashReport(planYear, planMonth, clashReport.clashes, planRows)}
+              onClick={() =>
+                downloadClashReport(
+                  planYear,
+                  planMonth,
+                  // In the all-clients view a person can appear once per client type — label them apart.
+                  visibleClashes.map((c) =>
+                    bannerCategory === "ALL" ? { ...c, staffName: `${c.staffName} (${CLIENT_NAME[c.clientCategory]})` } : c
+                  ),
+                  bannerCategory === "ALL" ? planRows : planRows.filter((r) => r.assignment.clientCategory === bannerCategory),
+                  bannerCategory === "ALL" ? "All clients" : CLIENT_NAME[bannerCategory]
+                )
+              }
             >
               <Download className="h-3.5 w-3.5" /> Report PDF ({MONTH_NAMES[planMonth - 1].slice(0, 3)} {planYear})
             </Button>
           </p>
           <div className="mt-2 space-y-1.5 max-h-40 overflow-auto">
-            {clashReport.clashes.map((clash) => (
-              <p key={clash.staffName} className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5">
+            {visibleClashes.map((clash) => (
+              <p
+                key={`${clash.clientCategory}-${clash.staffName}`}
+                className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5"
+              >
                 <button
                   type="button"
                   className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
@@ -317,11 +402,17 @@ export default function StaffPlanning() {
                 >
                   {clash.staffName}
                 </button>
+                <Badge variant="outline" className="h-5 px-1.5 text-[10px]">
+                  {CLIENT_NAME[clash.clientCategory]}
+                </Badge>
                 — {clash.assignments.map((a) => `${a.designation} @ ${a.siteName}`).join(" · ")}
                 <button
                   type="button"
                   className="ml-1.5 inline-flex items-center gap-1 rounded-full border border-amber-500/40 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
-                  onClick={() => setSolutionStaffName(clash.staffName)}
+                  onClick={() => {
+                    setSolutionCategory(clash.clientCategory);
+                    setSolutionStaffName(clash.staffName);
+                  }}
                 >
                   <Sparkles className="h-3 w-3" />
                   Solution
@@ -332,7 +423,7 @@ export default function StaffPlanning() {
         </div>
       ) : null}
 
-      <Tabs defaultValue="data-entry">
+      <Tabs value={mainTab} onValueChange={setMainTab}>
         <TabsList className="grid w-full max-w-2xl grid-cols-4">
           <TabsTrigger value="data-entry">Data Entry</TabsTrigger>
           <TabsTrigger value="planning">Planning</TabsTrigger>
@@ -388,6 +479,17 @@ export default function StaffPlanning() {
               allLabel="All projects"
             />
             <div className="ml-auto flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                disabled={loadingPlan}
+                title={`Every designation without a person (TO BE NAME and Left staff's open posts) for ${MONTH_NAMES[planMonth - 1]} ${planYear}, for the client selected above`}
+                onClick={() => downloadOpenPositionsExcel(categoryFilter)}
+              >
+                <Download className="h-4 w-4" />
+                Open Positions Excel
+              </Button>
               <Button size="sm" variant="outline" className="gap-1.5" onClick={() => downloadSubStaffImportTemplate()}>
                 <Download className="h-4 w-4" />
                 Sample Excel
@@ -496,6 +598,16 @@ export default function StaffPlanning() {
             </Button>
             <Button
               size="sm"
+              variant="outline"
+              className="gap-1.5"
+              title="Every designation without a person this month (TO BE NAME and Left staff's open posts), with sites and MM"
+              onClick={() => downloadOpenPositionsExcel(planCategoryFilter)}
+            >
+              <Download className="h-4 w-4" />
+              Open Positions Excel
+            </Button>
+            <Button
+              size="sm"
               variant="secondary"
               className="gap-1.5"
               disabled={postableRows.length === 0 || postMonthMutation.isPending}
@@ -585,7 +697,7 @@ export default function StaffPlanning() {
                   const totalDays = rows.reduce((s, r) => s + r.plannedDaysConstruction + r.plannedDaysDlp, 0);
                   return (
                     <div
-                      key={vacant ? first.id : staffName}
+                      key={vacant ? first.id : `${first.clientCategory}-${staffName}`}
                       className={`rounded-xl border overflow-hidden ${vacant ? "border-amber-500/40" : "border-border/40"}`}
                     >
                       <div className="px-4 py-2.5 bg-secondary/20 flex items-center justify-between gap-3">
@@ -599,13 +711,18 @@ export default function StaffPlanning() {
                             </span>
                           </span>
                         ) : (
-                          <button
-                            type="button"
-                            className="font-medium text-sm underline underline-offset-2 hover:text-primary"
-                            onClick={() => setProfileStaffName(staffName)}
-                          >
-                            {staffName}
-                          </button>
+                          <span className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              className="font-medium text-sm underline underline-offset-2 hover:text-primary"
+                              onClick={() => setProfileStaffName(staffName)}
+                            >
+                              {staffName}
+                            </button>
+                            <Badge variant="outline" className="h-5 px-1.5 text-[10px]">
+                              {CLIENT_NAME[first.clientCategory]} sites
+                            </Badge>
+                          </span>
                         )}
                         <span className="inline-flex items-center gap-2">
                           <Badge variant={totalDays > 30 ? "destructive" : "secondary"}>
@@ -630,6 +747,7 @@ export default function StaffPlanning() {
                                         (r) =>
                                           !isOpenSlotName(r.assignment.staffName) &&
                                           r.assignment.status !== "LEFT" &&
+                                          r.assignment.clientCategory === first.clientCategory &&
                                           r.assignment.staffName.trim().toLowerCase() === staffName.trim().toLowerCase()
                                       )
                                 ]
@@ -814,6 +932,7 @@ export default function StaffPlanning() {
       />
       <ClashSolutionDialog
         staffName={solutionStaffName}
+        clientCategory={solutionCategory}
         onClose={() => setSolutionStaffName(null)}
         initialYear={planYear}
         initialMonth={planMonth}

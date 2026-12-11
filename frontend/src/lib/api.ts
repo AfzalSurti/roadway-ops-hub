@@ -1560,21 +1560,29 @@ export const api = {
   },
 
   /** Asks the AI only when there's no saved answer yet, or when `regenerate` is true. */
-  getSubStaffClashSolution(staffName: string, year: number, month: number, regenerate = false) {
+  getSubStaffClashSolution(
+    staffName: string,
+    year: number,
+    month: number,
+    regenerate = false,
+    clientCategory?: SubStaffClientCategory
+  ) {
     return request<SubStaffClashSolution>("/sub-staff/clashes/solution", {
       method: "POST",
-      body: JSON.stringify({ staffName, year, month, regenerate })
+      body: JSON.stringify({ staffName, year, month, regenerate, clientCategory })
     });
   },
 
   /** The saved AI clash solution for this person/month, if any — never calls the AI. */
-  getSavedSubStaffClashSolution(staffName: string, year: number, month: number) {
+  getSavedSubStaffClashSolution(staffName: string, year: number, month: number, clientCategory?: SubStaffClientCategory) {
     const params = new URLSearchParams({ staffName, year: String(year), month: String(month) });
+    if (clientCategory) params.set("clientCategory", clientCategory);
     return request<{ saved: SubStaffClashSolution | null }>(`/sub-staff/clashes/solution?${params.toString()}`);
   },
 
   applySubStaffClashSolution(payload: {
     staffName: string;
+    clientCategory?: SubStaffClientCategory;
     year: number;
     month: number;
     explanation: string;
@@ -1641,6 +1649,14 @@ export const api = {
     return request<SubStaffAssignment>("/sub-staff/deploy", {
       method: "POST",
       body: JSON.stringify({ slotAssignmentId, staffName })
+    });
+  },
+
+  /** Renames a project everywhere and/or changes its client type (NHAI / MORTH / ...) for all its staff. */
+  renameSubStaffProject(siteName: string, newName?: string, clientCategory?: SubStaffClientCategory) {
+    return request<{ updatedCount: number; siteName: string }>("/sub-staff/projects/rename", {
+      method: "POST",
+      body: JSON.stringify({ siteName, newName, clientCategory })
     });
   },
 

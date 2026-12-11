@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { tpiStaffRepository } from "../repositories/tpi-staff.repository.js";
 import { subStaffRepository } from "../repositories/sub-staff.repository.js";
-import { computeMetrics, normalizeStaffName, remainingMmBySide, subStaffService } from "./sub-staff.service.js";
+import { computeMetrics, isPositionTakenOver, normalizeStaffName, remainingMmBySide, subStaffService } from "./sub-staff.service.js";
 import { badRequest, notFound } from "../utils/errors.js";
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
@@ -67,23 +67,12 @@ type Suggestion = {
 
 type PlacementPayload = { summary: string; suggestions: Suggestion[]; source: "ai" | "rules" };
 
-/**
- * True when a Left person's position is already covered: some active record — a replacement, someone
- * else in that designation, or the auto "TO BE NAME" slot opened when they left — holds the same
- * project + designation. Same rule as the auto open-slot logic, so one leftover balance is never
- * offered twice (once as the vacated row and once as its open slot).
- */
+/** Same rule as the monthly plan: a Left person's position stays open until it's actually taken over. */
 function isReplaced(
-  left: { id: string; siteName: string; projectId: string | null; designation: string },
-  active: Array<{ id: string; siteName: string; projectId: string | null; designation: string }>
+  left: { id: string; staffName: string; siteName: string; projectId: string | null; designation: string },
+  active: Array<{ id: string; staffName: string; siteName: string; projectId: string | null; designation: string; remark: string }>
 ) {
-  return active.some((r) => {
-    if (r.id === left.id) return false;
-    const sameProject = left.projectId
-      ? r.projectId === left.projectId
-      : r.siteName.trim().toLowerCase() === left.siteName.trim().toLowerCase();
-    return sameProject && r.designation.trim().toLowerCase() === left.designation.trim().toLowerCase();
-  });
+  return isPositionTakenOver(left, active);
 }
 
 /**

@@ -54,7 +54,8 @@ export const subStaffController = {
       req.body.staffName,
       req.body.year,
       req.body.month,
-      Boolean(req.body.regenerate)
+      Boolean(req.body.regenerate),
+      req.body.clientCategory
     );
     return sendSuccess(res, result);
   },
@@ -63,14 +64,15 @@ export const subStaffController = {
     const result = await subStaffService.getSavedClashSolution(
       String(req.query.staffName ?? ""),
       Number(req.query.year),
-      Number(req.query.month)
+      Number(req.query.month),
+      (strParam(req.query.clientCategory) as SubStaffClientCategory | undefined) ?? undefined
     );
     return sendSuccess(res, result);
   },
 
   async applyClashSolution(req: Request, res: Response) {
-    const { staffName, year, month, explanation, allocations } = req.body;
-    const result = await subStaffService.applyClashSolution(staffName, year, month, explanation, allocations);
+    const { staffName, year, month, explanation, allocations, clientCategory } = req.body;
+    const result = await subStaffService.applyClashSolution(staffName, year, month, explanation, allocations, clientCategory);
     return sendSuccess(res, result);
   },
 
@@ -138,6 +140,11 @@ export const subStaffController = {
 
   async getReassignmentSuggestions(req: Request, res: Response) {
     const result = await subStaffService.getReassignmentSuggestions(req.params.id, req.query.regenerate === "1");
+    return sendSuccess(res, result);
+  },
+
+  async renameProject(req: Request, res: Response) {
+    const result = await subStaffService.renameProject(req.body.siteName, req.body.newName, req.body.clientCategory);
     return sendSuccess(res, result);
   },
 

@@ -816,8 +816,10 @@ export type SubStaffAssignmentMetrics = {
 
 export type SubStaffClashReport = {
   clashCount: number;
+  /** One entry per person per client type — NHAI, MORTH, NH Division and Other are compared separately. */
   clashes: Array<{
     staffName: string;
+    clientCategory: SubStaffClientCategory;
     assignments: Array<{ id: string; siteName: string; designation: string; rate: number }>;
   }>;
 };

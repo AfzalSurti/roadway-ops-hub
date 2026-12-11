@@ -19,6 +19,7 @@ import {
   tpiPlacementSchema,
   updateTpiStaffSchema,
   generatePlanSchema,
+  renameProjectSchema,
   setPlanDaySchema,
   setPlanDatesSchema,
   updateProjectPeriodSchema,
@@ -67,6 +68,7 @@ subStaffRouter.post("/deploy", validate(deployToSlotSchema), asyncHandler(tpiSta
 subStaffRouter.patch("/roster/:memberId", validate(updateTpiStaffSchema), asyncHandler(tpiStaffController.update));
 subStaffRouter.delete("/roster/:memberId", asyncHandler(tpiStaffController.remove));
 
+subStaffRouter.post("/projects/rename", validate(renameProjectSchema), asyncHandler(subStaffController.renameProject));
 subStaffRouter.get("/project-periods", asyncHandler(subStaffController.listProjectPeriods));
 subStaffRouter.patch(
   "/project-periods",

@@ -409,6 +409,7 @@ export function computeMetrics(
 
 type PlanSourceRow = Parameters<typeof computeMetrics>[0] & {
   id: string;
+  clientCategory?: string;
   siteName: string;
   staffName: string;
   designation: string;
@@ -453,6 +454,8 @@ function phaseOnly(
   if (phase === "DLP") return { plannedDaysConstruction: 0, plannedDaysDlp: round2(days) };
   return { plannedDaysConstruction: existing.plannedDaysConstruction, plannedDaysDlp: existing.plannedDaysDlp };
 }
+
+const CLIENT_LABEL: Record<string, string> = { MORTH: "MORTH", NHAI: "NHAI", NH_DIVISION: "NH Division", OTHER: "Other" };
 
 /** Why this project is in the phase it's in — the Start Date -> Last Billed Date calculation spelled out. */
 function describePhase(row: PlanSourceRow, metrics: AssignmentMetrics) {
@@ -558,7 +561,7 @@ export function allocatePersonMonth(group: PlanSourceRow[], year: number, month:
     let priorityText = "";
     if (competing.length > 1 || budgetBefore < 30) {
       priorityText =
-        ` Priority ${index + 1} of ${competing.length} for this person this month ` +
+        ` Priority ${index + 1} of ${competing.length} among this person's ${CLIENT_LABEL[row.clientCategory ?? "OTHER"] ?? ""} sites this month ` +
         `(sites whose current phase ends soonest go first, then higher rate — this one: ${metrics.phaseRemainingMonths.toFixed(2)} months left, rate ₹${fmtMoney(row.rate)}).`;
     }
     const outcome =
@@ -707,21 +710,45 @@ export function buildSchedule(
   return out;
 }
 
+/**
+ * Whether a Left person's position has been taken over: a replacement recorded for them
+ * ("Replacement for <name>"), or an open TO BE NAME slot already carrying it on the same project and
+ * designation. Someone else simply holding the same designation there (a project can need two of the
+ * same) does not count — the Left person's position stays open until it's actually filled.
+ */
+export function isPositionTakenOver(
+  left: { id: string; staffName: string; siteName: string; projectId: string | null; designation: string },
+  active: Array<{ id: string; staffName: string; siteName: string; projectId: string | null; designation: string; remark: string }>
+) {
+  const marker = `replacement for ${left.staffName.replace(/\s+/g, " ").trim().toLowerCase()}`;
+  return active.some((a) => {
+    if (a.id === left.id) return false;
+    const sameProject = left.projectId ? a.projectId === left.projectId : a.siteName.trim().toLowerCase() === left.siteName.trim().toLowerCase();
+    if (!sameProject || a.designation.trim().toLowerCase() !== left.designation.trim().toLowerCase()) return false;
+    return a.remark.replace(/\s+/g, " ").trim().toLowerCase().startsWith(marker) || isOpenSlotStaffName(a.staffName);
+  });
+}
+
 function isOpenSlotStaffName(staffName: string) {
   const name = staffName.trim().toLowerCase();
   return name.includes("to be name") || name.includes("tbd") || name === "vacant";
 }
 
 /**
- * One group per real person, so their days across sites share one 30-day month. Vacant positions —
+ * One group per real person per client type, so their days across that client's sites share one
+ * 30-day month. Vacant positions —
  * "TO BE NAME" rows and Left people whose designation is still needed — are not people: each one is
  * its own group with its own month, otherwise every vacancy across all projects would share 30 days.
  */
-function groupByStaff<T extends { id: string; staffName: string; status?: string }>(rows: T[]) {
+function groupByStaff<T extends { id: string; staffName: string; status?: string; clientCategory?: string }>(rows: T[]) {
   const byName = new Map<string, T[]>();
   for (const row of rows) {
     const vacant = row.status === "LEFT" || isOpenSlotStaffName(row.staffName);
-    const key = vacant ? `vacant:${row.id}` : row.staffName.trim().toLowerCase() || row.id;
+    // Each client type (NHAI, MORTH, NH Division, Other) is planned on its own 30-day month: a person on
+    // NHAI and MORTH sites gets 30 days for each, and is only compared within the same client type.
+    const key = vacant
+      ? `vacant:${row.id}`
+      : `${row.clientCategory ?? "OTHER"}|${row.staffName.trim().toLowerCase() || row.id}`;
     const list = byName.get(key) ?? [];
     list.push(row);
     byName.set(key, list);
@@ -918,8 +945,11 @@ export const subStaffService = {
     for (const row of assignments) {
       if (isFullTimeDesignation(row.designation)) continue; // full-time on every project — not a clash
       if (isOpenSlotStaffName(row.staffName)) continue; // "TO BE NAME" is a vacancy, not a staff member
-      const key = row.staffName.trim().toLowerCase();
-      if (!key) continue;
+      const name = row.staffName.trim().toLowerCase();
+      if (!name) continue;
+      // NHAI and MORTH (and NH Division / Other) are compared separately — someone on one NHAI site and
+      // one MORTH site is not a clash.
+      const key = `${row.clientCategory}|${name}`;
       const list = byName.get(key) ?? [];
       list.push(row);
       byName.set(key, list);
@@ -928,6 +958,7 @@ export const subStaffService = {
       .filter((list) => list.length > 1)
       .map((list) => ({
         staffName: list[0].staffName,
+        clientCategory: list[0].clientCategory,
         assignments: list.map((row) => ({
           id: row.id,
           siteName: row.siteName,
@@ -935,17 +966,20 @@ export const subStaffService = {
           rate: row.rate
         }))
       }))
-      .sort((a, b) => a.staffName.localeCompare(b.staffName));
+      .sort((a, b) => a.staffName.localeCompare(b.staffName) || a.clientCategory.localeCompare(b.clientCategory));
     return { clashCount: clashes.length, clashes };
   },
 
   /** The competing assignments for one person in one month, plus a fingerprint of every number the
    * AI sees — so a saved answer can be flagged out of date once any of them changes. */
-  async _clashInputs(staffName: string, year: number, month: number) {
+  async _clashInputs(staffName: string, year: number, month: number, clientCategory?: SubStaffClientCategory) {
     const asOf = new Date(Date.UTC(year, month - 1, 1, 12, 0, 0));
     const normalized = staffName.trim().toLowerCase();
     const assignments = (await subStaffRepository.list({ status: "ACTIVE" })).filter(
-      (row) => row.staffName.trim().toLowerCase() === normalized && !isFullTimeDesignation(row.designation)
+      (row) =>
+        row.staffName.trim().toLowerCase() === normalized &&
+        !isFullTimeDesignation(row.designation) &&
+        (!clientCategory || row.clientCategory === clientCategory)
     );
     const entries = assignments.map((row) => ({ row, metrics: computeMetrics(row, asOf) }));
     const fingerprint = createHash("sha1")
@@ -965,15 +999,15 @@ export const subStaffService = {
         )
       )
       .digest("hex");
-    return { entries, fingerprint, cacheKey: `${normalized}|${year}-${month}` };
+    return { entries, fingerprint, cacheKey: `${normalized}|${year}-${month}${clientCategory ? `|${clientCategory}` : ""}` };
   },
 
   /**
    * Returns the saved AI clash solution for this person and month, if one exists — never calls the AI.
    * `stale` is true when this person's assignments/balances have changed since it was generated.
    */
-  async getSavedClashSolution(staffName: string, year: number, month: number) {
-    const { entries, fingerprint, cacheKey } = await this._clashInputs(staffName, year, month);
+  async getSavedClashSolution(staffName: string, year: number, month: number, clientCategory?: SubStaffClientCategory) {
+    const { entries, fingerprint, cacheKey } = await this._clashInputs(staffName, year, month, clientCategory);
     const saved = await subStaffRepository.getAiCache("clash-solution", cacheKey);
     if (!saved) return { saved: null };
     const payload = saved.payload as {
@@ -1000,12 +1034,18 @@ export const subStaffService = {
    * AI clash solution, saved per person per month. Unless `regenerate` is set, a saved answer is
    * returned as-is with no AI call — so the same question is only ever paid for once.
    */
-  async getClashSolution(staffName: string, year: number, month: number, regenerate = false) {
+  async getClashSolution(
+    staffName: string,
+    year: number,
+    month: number,
+    regenerate = false,
+    clientCategory?: SubStaffClientCategory
+  ) {
     if (!regenerate) {
-      const existing = await this.getSavedClashSolution(staffName, year, month);
+      const existing = await this.getSavedClashSolution(staffName, year, month, clientCategory);
       if (existing.saved) return { ...existing.saved, fromCache: true };
     }
-    const { entries, fingerprint, cacheKey } = await this._clashInputs(staffName, year, month);
+    const { entries, fingerprint, cacheKey } = await this._clashInputs(staffName, year, month, clientCategory);
     // No MM balance left to plan on any of these sites (or they're all completed): there's nothing for
     // the AI to split, so don't pay for a call — say they're free for deployment elsewhere instead.
     if (entries.length >= 2 && entries.every((e) => e.metrics.suggestedDaysPerMonth <= 0)) {
@@ -1027,7 +1067,7 @@ export const subStaffService = {
       const saved = await subStaffRepository.saveAiCache("clash-solution", cacheKey, fingerprint, free);
       return { ...free, savedAt: saved.updatedAt.toISOString(), stale: false, fromCache: false };
     }
-    const generated = await this._generateClashSolution(staffName, year, month);
+    const generated = await this._generateClashSolution(staffName, year, month, clientCategory);
     const saved = await subStaffRepository.saveAiCache("clash-solution", cacheKey, fingerprint, {
       ...generated,
       edited: false
@@ -1045,9 +1085,10 @@ export const subStaffService = {
     year: number,
     month: number,
     explanation: string,
-    allocations: Array<{ assignmentId: string; siteName: string; designation: string; constructionDays: number; dlpDays: number }>
+    allocations: Array<{ assignmentId: string; siteName: string; designation: string; constructionDays: number; dlpDays: number }>,
+    clientCategory?: SubStaffClientCategory
   ) {
-    const { entries, fingerprint, cacheKey } = await this._clashInputs(staffName, year, month);
+    const { entries, fingerprint, cacheKey } = await this._clashInputs(staffName, year, month, clientCategory);
     const byId = new Map(entries.map((e) => [e.row.id, e]));
     const rows = allocations
       .filter((a) => byId.has(a.assignmentId))
@@ -1075,11 +1116,11 @@ export const subStaffService = {
   },
 
   /** Asks the AI for a fresh day split (always a paid call — callers go through getClashSolution). */
-  async _generateClashSolution(staffName: string, year: number, month: number) {
+  async _generateClashSolution(staffName: string, year: number, month: number, clientCategory?: SubStaffClientCategory) {
     if (!env.OPENROUTER_API_KEY) {
       throw badRequest("AI clash resolution isn't configured — set OPENROUTER_API_KEY on the server.");
     }
-    const { entries } = await this._clashInputs(staffName, year, month);
+    const { entries } = await this._clashInputs(staffName, year, month, clientCategory);
     if (entries.length < 2) {
       throw badRequest("No clash to resolve for this person — they're on fewer than 2 competing assignments.");
     }
@@ -1209,10 +1250,7 @@ export const subStaffService = {
       if (r.status !== "LEFT" || isOpenSlotStaffName(r.staffName)) return false;
       if (r.totalMm - r.usedMm <= 0.01) return false;
       if (computeMetrics(r, asOf).currentPhase === "COMPLETED") return false;
-      return !active.some((a) => {
-        const sameProject = r.projectId ? a.projectId === r.projectId : a.siteName.trim().toLowerCase() === r.siteName.trim().toLowerCase();
-        return sameProject && a.designation.trim().toLowerCase() === r.designation.trim().toLowerCase();
-      });
+      return !isPositionTakenOver(r, active);
     });
     return [...active, ...openLeft];
   },
@@ -1602,6 +1640,41 @@ export const subStaffService = {
         postedAt: plan?.postedAt ? plan.postedAt.toISOString() : null
       };
     });
+  },
+
+  /**
+   * Renames a project (its Project record and every staff record on it) and/or changes its client type
+   * (NHAI / MORTH / NH Division / Other) for all of its staff — e.g. a site imported as "Morth-..." that
+   * is actually an NHAI project. A new name that another project already uses is refused: merge the two
+   * with Fix Duplicates instead.
+   */
+  async renameProject(siteName: string, newName?: string, clientCategory?: SubStaffClientCategory) {
+    const target = siteName.trim().toLowerCase();
+    const rows = (await subStaffRepository.list({ siteName: siteName.trim() })).filter(
+      (r) => r.siteName.trim().toLowerCase() === target
+    );
+    if (rows.length === 0) throw notFound("No staff records found for this project");
+    const name = newName?.replace(/\s+/g, " ").trim();
+    const renaming = Boolean(name && name !== rows[0].siteName);
+
+    if (renaming) {
+      const projectId = rows.find((r) => r.projectId)?.projectId ?? null;
+      const clash = await projectRepository.findByNameCaseInsensitive(name!);
+      if (clash && clash.id !== projectId) {
+        throw badRequest(`A project named "${clash.name}" already exists — use Fix Duplicates to merge the two instead.`);
+      }
+      if (projectId) await projectService.update(projectId, { name: name! });
+    }
+    await subStaffRepository.updateManyIndividually(
+      rows.map((r) => ({
+        id: r.id,
+        data: {
+          ...(renaming ? { siteName: name! } : {}),
+          ...(clientCategory ? { clientCategory } : {})
+        }
+      }))
+    );
+    return { updatedCount: rows.length, siteName: renaming ? name! : rows[0].siteName };
   },
 
   /**

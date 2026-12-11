@@ -405,7 +405,13 @@ function siteVerdict(row: SubStaffPlanRow) {
  * designation that need days; overloaded sites name a free person who could take over. Built from the
  * plan grid, so it matches the Planning tab.
  */
-export function downloadClashReport(year: number, month: number, clashes: ClashEntry[], planRows: SubStaffPlanRow[]) {
+export function downloadClashReport(
+  year: number,
+  month: number,
+  clashes: ClashEntry[],
+  planRows: SubStaffPlanRow[],
+  clientLabel = "All clients"
+) {
   if (clashes.length === 0) return;
   const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "landscape" });
   const monthLabel = new Date(year, month - 1, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
@@ -516,7 +522,11 @@ export function downloadClashReport(year: number, month: number, clashes: ClashE
 
   const overloaded = summary.filter((p) => p.overloaded).length;
   const free = summary.filter((p) => p.free).length;
-  drawHeader(doc, "Multiple Designation / Site Report", `${monthLabel} — staff working on 2 or more sites`);
+  drawHeader(
+    doc,
+    "Multiple Designation / Site Report",
+    `${clientLabel} - ${monthLabel} - staff on 2 or more sites of the same client (NHAI and MORTH counted separately)`
+  );
   drawSummaryStrip(
     doc,
     `${summary.length} staff   |   ${overloaded} overloaded (replacement suggested)   |   ${free} free for deployment   |   ${summary.length - overloaded - free} manageable   |   ${openPositions.length} open positions needing staff`
@@ -649,7 +659,7 @@ export function downloadClashReport(year: number, month: number, clashes: ClashE
       { align: "right" }
     );
   }
-  doc.save(`Multiple-Designation-Report-${year}-${String(month).padStart(2, "0")}.pdf`);
+  doc.save(`Multiple-Designation-Report-${sanitizeFilePart(clientLabel)}-${year}-${String(month).padStart(2, "0")}.pdf`);
 }
 
 /**
