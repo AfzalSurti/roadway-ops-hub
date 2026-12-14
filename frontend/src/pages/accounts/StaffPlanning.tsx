@@ -24,6 +24,7 @@ import {
   applySubStaffDefaults,
   type SubStaffFormState
 } from "@/components/substaff/SubStaffFormFields";
+import { ReplaceStaffDialog } from "@/components/substaff/ReplaceStaffDialog";
 import { SubStaffImportDialog } from "@/components/substaff/SubStaffImportDialog";
 import { SubStaffPlanTable } from "@/components/substaff/SubStaffPlanTable";
 import { StaffProfileDialog } from "@/components/substaff/StaffProfileDialog";
@@ -35,7 +36,7 @@ import { DataCleanupDialog } from "@/components/substaff/DataCleanupDialog";
 import { ProjectPeriodsPanel } from "@/components/substaff/ProjectPeriodsPanel";
 import { TpiRosterPanel } from "@/components/substaff/TpiRosterPanel";
 import { SubStaffRegisterTable } from "@/components/substaff/SubStaffRegisterTable";
-import { isOpenSlotName } from "@/lib/sub-staff-ui";
+import { canReplaceStaff, isOpenSlotName } from "@/lib/sub-staff-ui";
 import * as XLSX from "xlsx";
 
 const CLIENT_NAME: Record<SubStaffClientCategory, string> = {
@@ -78,6 +79,7 @@ export default function StaffPlanning() {
   const [showImport, setShowImport] = useState(false);
   const [addForm, setAddForm] = useState<SubStaffFormState>(emptySubStaffForm);
   const [editingEntry, setEditingEntry] = useState<SubStaffAssignment | null>(null);
+  const [replacing, setReplacing] = useState<SubStaffAssignment | null>(null);
   const [editForm, setEditForm] = useState<SubStaffFormState>(emptySubStaffForm);
   const [profileStaffName, setProfileStaffName] = useState<string | null>(null);
   const [profileProjectName, setProfileProjectName] = useState<string | null>(null);
@@ -253,6 +255,10 @@ export default function StaffPlanning() {
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Failed to update")
   });
+
+  // The plan holds every active record whatever the filters are, so a Left person who has already been
+  // replaced is recognised even while only Left staff are listed.
+  const activeAssignments = useMemo(() => planRows.map((r) => r.assignment), [planRows]);
 
   function openEdit(entry: SubStaffAssignment) {
     setEditingEntry(entry);
@@ -549,6 +555,8 @@ export default function StaffPlanning() {
                 entries={assignments}
                 projectFilter={searchProject}
                 onOpenEdit={openEdit}
+                onReplace={setReplacing}
+                canReplace={(entry) => entry.status === "ACTIVE" || (!loadingPlan && canReplaceStaff(entry, activeAssignments))}
                 onOpenStaff={(name) => {
               setProfileClient(undefined);
               setProfileStaffName(name);
@@ -937,6 +945,13 @@ export default function StaffPlanning() {
         </DialogContent>
       </Dialog>
 
+      <ReplaceStaffDialog
+        assignment={replacing}
+        onClose={() => setReplacing(null)}
+        designationOptions={options?.designations ?? []}
+        staffNameOptions={options?.staffNames ?? []}
+        projectOptions={projectOptions}
+      />
       <SubStaffImportDialog
         open={showImport}
         onOpenChange={setShowImport}

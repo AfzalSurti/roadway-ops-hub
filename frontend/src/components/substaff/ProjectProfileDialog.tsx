@@ -24,7 +24,7 @@ import { SubStaffPlanTable } from "@/components/substaff/SubStaffPlanTable";
 import { ProjectBillingBar } from "@/components/substaff/ProjectBillingBar";
 import { SubStaffRecordDialog } from "@/components/substaff/SubStaffRecordDialog";
 import { subStaffFormFromEntry, type SubStaffFormState } from "@/components/substaff/SubStaffFormFields";
-import { invalidateSubStaffViews, isOpenSlotName, toDateInput, toMonthInput } from "@/lib/sub-staff-ui";
+import { canReplaceStaff, invalidateSubStaffViews, toDateInput, toMonthInput } from "@/lib/sub-staff-ui";
 import type { ProjectOption } from "@/components/substaff/SubStaffFormFields";
 
 const MONTH_NAMES = [
@@ -168,24 +168,6 @@ export function ProjectProfileDialog({
   const normalized = projectName?.trim().toLowerCase();
   const matches = rows.filter((r) => r.siteName.trim().toLowerCase() === normalized);
   const totalMm = matches.reduce((s, r) => s + r.totalMm, 0);
-
-  /**
-   * Replace is offered for anyone active, and for someone who has Left with MM still unused until a
-   * named person has actually taken over their position ("Replacement for <name>"). If an open
-   * "TO BE NAME" slot was opened for them, Replace fills that slot instead of adding a second record.
-   */
-  const canReplace = (entry: SubStaffAssignment) => {
-    if (entry.status === "ACTIVE") return true;
-    if (entry.totalMm - entry.usedMm <= 0.01) return false;
-    const marker = `replacement for ${entry.staffName.trim().toLowerCase()}`;
-    return !matches.some(
-      (r) =>
-        r.status === "ACTIVE" &&
-        !isOpenSlotName(r.staffName) &&
-        r.designation.trim().toLowerCase() === entry.designation.trim().toLowerCase() &&
-        r.remark.trim().toLowerCase().startsWith(marker)
-    );
-  };
 
   /** New staff on this project start with its project, client, co-ordinator and period already filled in. */
   const openAddStaff = () => {
@@ -441,7 +423,7 @@ export function ProjectProfileDialog({
                             <Pencil className="h-3.5 w-3.5" />
                             Edit
                           </Button>
-                          {canReplace(entry) ? (
+                          {canReplaceStaff(entry, matches) ? (
                             <Button
                               type="button"
                               size="sm"

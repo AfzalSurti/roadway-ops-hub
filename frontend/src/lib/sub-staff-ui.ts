@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { SubStaffAssignment } from "@/lib/domain";
 
 export function toMonthInput(value: string | null) {
   return value ? value.slice(0, 7) : "";
@@ -76,4 +77,24 @@ export function formatScheduleRange(schedule: { ranges: Array<{ from: string; to
     timeZone: "UTC"
   });
   return `${parts.join(", ")} ${month}`;
+}
+
+/**
+ * Replace is offered for anyone active, and for someone who has Left with MM still unused until a
+ * named person has actually taken over their position ("Replacement for <name>"). If an open
+ * "TO BE NAME" slot was opened for them, Replace fills that slot instead of adding a second record.
+ */
+export function canReplaceStaff(entry: SubStaffAssignment, activeRows: SubStaffAssignment[]) {
+  if (entry.status === "ACTIVE") return true;
+  if (entry.totalMm - entry.usedMm <= 0.01) return false;
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const marker = `replacement for ${entry.staffName.trim().toLowerCase()}`;
+  return !activeRows.some(
+    (r) =>
+      r.status === "ACTIVE" &&
+      !isOpenSlotName(r.staffName) &&
+      same(r.siteName, entry.siteName) &&
+      same(r.designation, entry.designation) &&
+      r.remark.trim().toLowerCase().startsWith(marker)
+  );
 }

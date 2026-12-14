@@ -1,8 +1,10 @@
 import { useMemo, type SyntheticEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Pencil, UserCog } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import type { SubStaffAssignment } from "@/lib/domain";
+import { Button } from "@/components/ui/button";
 import { ProjectBillingBar } from "@/components/substaff/ProjectBillingBar";
 import { invalidateSubStaffViews, isOpenSlotName, toDateInput, toMonthInput } from "@/lib/sub-staff-ui";
 
@@ -38,6 +40,8 @@ export function SubStaffRegisterTable({
   entries,
   projectFilter,
   onOpenEdit,
+  onReplace,
+  canReplace,
   onOpenStaff,
   onOpenProject
 }: {
@@ -45,6 +49,8 @@ export function SubStaffRegisterTable({
   /** The page's Project filter — when it names one project, the project-wide billing bar is shown. */
   projectFilter: string;
   onOpenEdit: (entry: SubStaffAssignment) => void;
+  onReplace: (entry: SubStaffAssignment) => void;
+  canReplace: (entry: SubStaffAssignment) => boolean;
   onOpenStaff: (staffName: string) => void;
   onOpenProject: (siteName: string) => void;
 }) {
@@ -114,7 +120,7 @@ export function SubStaffRegisterTable({
       {projectName ? <ProjectBillingBar projectName={projectName} rows={projectRows} /> : null}
 
       <div className="overflow-auto max-h-[70vh] rounded-xl border border-border/40">
-        <table className="w-full text-[11px] min-w-[2000px]">
+        <table className="w-full text-[11px] min-w-[2180px]">
           <thead className="sticky top-0 z-10 bg-background">
             <tr className="bg-secondary/40 text-muted-foreground">
               <th className="p-1.5 text-left font-medium sticky left-0 bg-secondary z-20">Staff Name</th>
@@ -139,6 +145,7 @@ export function SubStaffRegisterTable({
               <th className="p-1.5 text-right font-medium bg-primary/10">Used MM ✎</th>
               <th className="p-1.5 text-right font-medium">Balance MM</th>
               <th className="p-1.5 text-left font-medium">End Date</th>
+              <th className="p-1.5 text-left font-medium sticky right-0 bg-secondary z-20">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -246,6 +253,20 @@ export function SubStaffRegisterTable({
                     {balance.toFixed(2)}
                   </td>
                   <td className="p-1.5 tabular-nums">{fmtDate(e.endDate)}</td>
+                  <td className="p-1.5 sticky right-0 bg-background border-l border-border/40" onClick={stop}>
+                    <div className="flex gap-1.5">
+                      <Button type="button" size="sm" variant="outline" className="gap-1 h-7 text-xs" onClick={() => onOpenEdit(e)}>
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit
+                      </Button>
+                      {canReplace(e) ? (
+                        <Button type="button" size="sm" variant="outline" className="gap-1 h-7 text-xs" onClick={() => onReplace(e)}>
+                          <UserCog className="h-3.5 w-3.5" />
+                          Replace
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
                 </tr>
               );
             })}
@@ -262,12 +283,13 @@ export function SubStaffRegisterTable({
               <td className="p-1.5 text-right tabular-nums">{totals.usedMm.toFixed(2)}</td>
               <td className="p-1.5 text-right tabular-nums">{(totals.totalMm - totals.usedMm).toFixed(2)}</td>
               <td />
+              <td className="sticky right-0 bg-secondary" />
             </tr>
           </tfoot>
         </table>
       </div>
       <p className="text-[11px] text-muted-foreground">
-        ✎ columns are editable right here (saved when you leave the cell). Click anywhere else on a row for the full record.
+        ✎ columns are editable right here (saved when you leave the cell). Use Edit for the full record, or Replace when someone else takes over.
       </p>
 
     </div>
