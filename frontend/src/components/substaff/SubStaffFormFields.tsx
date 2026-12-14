@@ -1,4 +1,9 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Check, Loader2, Pencil, X } from "lucide-react";
+import { toast } from "sonner";
+import { api } from "@/lib/api";
+import { invalidateSubStaffViews } from "@/lib/sub-staff-ui";
 import { normalizeStaffName } from "@/lib/domain";
 import type {
   SubStaffAssignment,
@@ -271,6 +276,80 @@ function ProjectPickerField({
   onChange: (patch: { projectId: string; siteName: string; projectNumber?: string }) => void;
 }) {
   const [otherMode, setOtherMode] = useState(() => Boolean(siteName) && !projectId);
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const queryClient = useQueryClient();
+
+  /**
+   * Renames the selected project everywhere — the project itself and every staff record on it — then
+   * keeps it selected under its new name. A name another project already uses is refused (merge the
+   * two with Fix Duplicates instead).
+   */
+  const saveName = async () => {
+    const current = projects.find((p) => p.id === projectId);
+    const next = draftName.replace(/\s+/g, " ").trim();
+    if (!current || !next || next === current.name) {
+      setEditingName(false);
+      return;
+    }
+    setSaving(true);
+    try {
+      try {
+        await api.renameSubStaffProject(current.name, next);
+      } catch (error) {
+        // A project with no staff records yet: rename just the project.
+        if (error instanceof Error && /no staff records/i.test(error.message)) await api.updateProject(current.id, { name: next });
+        else throw error;
+      }
+      toast.success(`Project renamed to "${next}" everywhere`);
+      onChange({ projectId: current.id, siteName: next, projectNumber: current.projectNumber ?? "" });
+      setEditingName(false);
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ["projects"] }), invalidateSubStaffViews(queryClient)]);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not rename the project");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (editingName) {
+    return (
+      <div className="flex items-center gap-1">
+        <input
+          autoFocus
+          value={draftName}
+          onChange={(e) => setDraftName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void saveName();
+            }
+            if (e.key === "Escape") setEditingName(false);
+          }}
+          placeholder="Project name"
+          className={textClass}
+        />
+        <button
+          type="button"
+          disabled={saving || !draftName.trim()}
+          onClick={() => void saveName()}
+          className="shrink-0 rounded-lg p-1.5 bg-primary text-primary-foreground disabled:opacity-50"
+          title="Rename this project everywhere"
+        >
+          {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+        </button>
+        <button
+          type="button"
+          onClick={() => setEditingName(false)}
+          className="shrink-0 rounded-lg p-1.5 hover:bg-secondary/50"
+          title="Cancel"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    );
+  }
 
   if (otherMode) {
     return (
@@ -296,6 +375,7 @@ function ProjectPickerField({
   }
 
   return (
+    <div className="flex items-center gap-1">
     <select
       value={projectId || "__none__"}
       onChange={(e) => {
@@ -321,6 +401,20 @@ function ProjectPickerField({
       ))}
       <option value="__other__">Other (add new project)</option>
     </select>
+    {projectId ? (
+      <button
+        type="button"
+        onClick={() => {
+          setDraftName(projects.find((p) => p.id === projectId)?.name ?? siteName);
+          setEditingName(true);
+        }}
+        className="shrink-0 rounded-lg p-2 border border-border/50 hover:bg-secondary/50"
+        title="Edit this project's name (renames it everywhere)"
+      >
+        <Pencil className="h-3.5 w-3.5" />
+      </button>
+    ) : null}
+    </div>
   );
 }
 
