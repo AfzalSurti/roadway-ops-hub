@@ -382,7 +382,7 @@ function sameDesignation(a: string, b: string) {
 }
 
 /** What to do with one person on one site this month, from the same 30-day split the planner uses. */
-function siteVerdict(row: SubStaffPlanRow) {
+export function siteVerdict(row: SubStaffPlanRow) {
   const m = row.metrics;
   const needed = Math.min(30, m.suggestedDaysPerMonth);
   const given = row.recommendedDaysConstruction + row.recommendedDaysDlp;

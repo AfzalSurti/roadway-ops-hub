@@ -28,6 +28,7 @@ import { SubStaffImportDialog } from "@/components/substaff/SubStaffImportDialog
 import { SubStaffPlanTable } from "@/components/substaff/SubStaffPlanTable";
 import { StaffProfileDialog } from "@/components/substaff/StaffProfileDialog";
 import { ProjectProfileDialog } from "@/components/substaff/ProjectProfileDialog";
+import { ClashBoardDialog } from "@/components/substaff/ClashBoardDialog";
 import { ClashSolutionDialog } from "@/components/substaff/ClashSolutionDialog";
 import { ReassignmentSuggestionsDialog } from "@/components/substaff/ReassignmentSuggestionsDialog";
 import { DataCleanupDialog } from "@/components/substaff/DataCleanupDialog";
@@ -50,7 +51,7 @@ import {
   downloadSiteMonthlyPlanReport,
   downloadStaffMonthlyPlanReport
 } from "@/lib/sub-staff-pdf";
-import { AlertTriangle, Download, FileUp, Loader2, Plus, RefreshCw, Sparkles, Trash2, Users } from "lucide-react";
+import { AlertTriangle, Download, FileUp, Loader2, Maximize2, Plus, RefreshCw, Sparkles, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 
 const MONTH_NAMES = [
@@ -83,6 +84,7 @@ export default function StaffPlanning() {
   const [solutionStaffName, setSolutionStaffName] = useState<string | null>(null);
   const [solutionCategory, setSolutionCategory] = useState<SubStaffClientCategory | undefined>(undefined);
   const [mainTab, setMainTab] = useState("data-entry");
+  const [showClashBoard, setShowClashBoard] = useState(false);
   const [profileClient, setProfileClient] = useState<SubStaffClientCategory | undefined>(undefined);
   const [reassignmentAssignmentId, setReassignmentAssignmentId] = useState<string | null>(null);
   const [showDataCleanup, setShowDataCleanup] = useState(false);
@@ -264,6 +266,27 @@ export default function StaffPlanning() {
     (c) => bannerCategory === "ALL" || c.clientCategory === bannerCategory
   );
 
+  type Clash = (typeof visibleClashes)[number];
+  const openClashStaff = (clash: Clash) => {
+    setProfileClient(clash.clientCategory);
+    setProfileStaffName(clash.staffName);
+  };
+  const openClashSolution = (clash: Clash) => {
+    setSolutionCategory(clash.clientCategory);
+    setSolutionStaffName(clash.staffName);
+  };
+  const downloadVisibleClashReport = () =>
+    downloadClashReport(
+      planYear,
+      planMonth,
+      // In the all-clients view a person can appear once per client type — label them apart.
+      visibleClashes.map((c) =>
+        bannerCategory === "ALL" ? { ...c, staffName: `${c.staffName} (${CLIENT_NAME[c.clientCategory]})` } : c
+      ),
+      bannerCategory === "ALL" ? planRows : planRows.filter((r) => r.assignment.clientCategory === bannerCategory),
+      bannerCategory === "ALL" ? "All clients" : CLIENT_NAME[bannerCategory]
+    );
+
   /** Every designation without a person this month (TO BE NAME rows and Left people's open posts). */
   const downloadOpenPositionsExcel = (category: SubStaffClientCategory | "ALL") => {
     const rows = planRows.filter(
@@ -364,9 +387,19 @@ export default function StaffPlanning() {
       {visibleClashes.length > 0 ? (
         <div className="glass-panel p-4 mb-4 border border-amber-500/40 bg-amber-500/5">
           <p className="text-sm font-semibold text-amber-700 dark:text-amber-400 inline-flex items-center gap-2 flex-wrap">
-            <AlertTriangle className="h-4 w-4" />
-            {visibleClashes.length} staff member(s) on multiple designations/sites
-            {bannerCategory === "ALL" ? " (NHAI, MORTH, NH Division and Other counted separately)" : ` — ${CLIENT_NAME[bannerCategory]} sites only`}
+            <button
+              type="button"
+              className="inline-flex items-center gap-2 text-left underline-offset-4 hover:underline"
+              title="Open the full-screen table"
+              onClick={() => setShowClashBoard(true)}
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>
+                {visibleClashes.length} staff member(s) on multiple designations/sites
+                {bannerCategory === "ALL" ? " (NHAI, MORTH, NH Division and Other counted separately)" : ` — ${CLIENT_NAME[bannerCategory]} sites only`}
+              </span>
+              <Maximize2 className="h-3.5 w-3.5 shrink-0" />
+            </button>
             <Button
               type="button"
               size="sm"
@@ -374,18 +407,7 @@ export default function StaffPlanning() {
               className="ml-2 h-7 gap-1 text-xs border-amber-500/40"
               disabled={loadingPlan}
               title={`Stay / replace suggestion per person and site for ${MONTH_NAMES[planMonth - 1]} ${planYear} (the month selected on the Planning tab)`}
-              onClick={() =>
-                downloadClashReport(
-                  planYear,
-                  planMonth,
-                  // In the all-clients view a person can appear once per client type — label them apart.
-                  visibleClashes.map((c) =>
-                    bannerCategory === "ALL" ? { ...c, staffName: `${c.staffName} (${CLIENT_NAME[c.clientCategory]})` } : c
-                  ),
-                  bannerCategory === "ALL" ? planRows : planRows.filter((r) => r.assignment.clientCategory === bannerCategory),
-                  bannerCategory === "ALL" ? "All clients" : CLIENT_NAME[bannerCategory]
-                )
-              }
+              onClick={downloadVisibleClashReport}
             >
               <Download className="h-3.5 w-3.5" /> Report PDF ({MONTH_NAMES[planMonth - 1].slice(0, 3)} {planYear})
             </Button>
@@ -399,10 +421,7 @@ export default function StaffPlanning() {
                 <button
                   type="button"
                   className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
-                  onClick={() => {
-                    setProfileClient(clash.clientCategory);
-                    setProfileStaffName(clash.staffName);
-                  }}
+                  onClick={() => openClashStaff(clash)}
                 >
                   {clash.staffName}
                 </button>
@@ -413,10 +432,7 @@ export default function StaffPlanning() {
                 <button
                   type="button"
                   className="ml-1.5 inline-flex items-center gap-1 rounded-full border border-amber-500/40 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
-                  onClick={() => {
-                    setSolutionCategory(clash.clientCategory);
-                    setSolutionStaffName(clash.staffName);
-                  }}
+                  onClick={() => openClashSolution(clash)}
                 >
                   <Sparkles className="h-3 w-3" />
                   Solution
@@ -927,6 +943,21 @@ export default function StaffPlanning() {
         designationOptions={options?.designations ?? []}
         staffNameOptions={options?.staffNames ?? []}
         projectOptions={projectOptions}
+      />
+      {/* Before the profile / project / solution popups, which open on top of it. */}
+      <ClashBoardDialog
+        open={showClashBoard}
+        onClose={() => setShowClashBoard(false)}
+        clashes={clashReport?.clashes ?? []}
+        planRows={planRows}
+        loadingPlan={loadingPlan}
+        monthLabel={`${MONTH_NAMES[planMonth - 1]} ${planYear}`}
+        client={bannerCategory}
+        onClientChange={mainTab === "planning" ? setPlanCategoryFilter : setCategoryFilter}
+        onOpenStaff={openClashStaff}
+        onOpenProject={setProfileProjectName}
+        onOpenSolution={openClashSolution}
+        onDownloadReport={downloadVisibleClashReport}
       />
       <StaffProfileDialog
         staffName={profileStaffName}

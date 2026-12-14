@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import type { SubStaffAssignment } from "@/lib/domain";
 import { ProjectBillingBar } from "@/components/substaff/ProjectBillingBar";
-import { invalidateSubStaffViews, toDateInput, toMonthInput } from "@/lib/sub-staff-ui";
+import { invalidateSubStaffViews, isOpenSlotName, toDateInput, toMonthInput } from "@/lib/sub-staff-ui";
 
 function money(value: number) {
   return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 }).format(value || 0);
@@ -83,10 +83,34 @@ export function SubStaffRegisterTable({
     { mmConstruction: 0, mmDlp: 0, mmEotConstruction: 0, mmEotDlp: 0, totalMm: 0, usedMm: 0 }
   );
 
+  // Counted from the rows on screen, so every page filter (client, status, staff, designation, project)
+  // changes these too. "TO BE NAME" rows are vacancies, not people.
+  const distinct = (values: string[]) => new Set(values.map((v) => v.trim().toLowerCase()).filter(Boolean)).size;
+  const named = entries.filter((e) => !isOpenSlotName(e.staffName));
+  const mm = (value: number) => new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);
+  const balanceMm = totals.totalMm - totals.usedMm;
+  const stats: Array<{ label: string; value: string; tone?: string }> = [
+    { label: "Records", value: money(entries.length) },
+    { label: "Staff", value: money(distinct(named.map((e) => e.staffName))) },
+    { label: "Projects", value: money(distinct(entries.map((e) => e.siteName))) },
+    { label: "To be named", value: money(entries.length - named.length), tone: "text-amber-700 dark:text-amber-400" },
+    { label: "Total MM", value: mm(totals.totalMm) },
+    { label: "Used MM", value: mm(totals.usedMm) },
+    { label: "Balance MM", value: mm(balanceMm), tone: balanceMm < 0 ? "text-destructive" : "text-emerald-700 dark:text-emerald-400" }
+  ];
+
   const stop = (e: SyntheticEvent) => e.stopPropagation();
 
   return (
     <div className="space-y-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2">
+        {stats.map((s) => (
+          <div key={s.label} className="rounded-xl border border-border/40 bg-secondary/20 px-3 py-2.5">
+            <p className="text-xs text-muted-foreground">{s.label}</p>
+            <p className={`text-xl font-semibold tabular-nums ${s.tone ?? ""}`}>{s.value}</p>
+          </div>
+        ))}
+      </div>
       {projectName ? <ProjectBillingBar projectName={projectName} rows={projectRows} /> : null}
 
       <div className="overflow-auto max-h-[70vh] rounded-xl border border-border/40">
