@@ -871,6 +871,36 @@ export type SubStaffPlanRow = {
   postedAt: string | null;
 };
 
+/** Why man-months will be lost this month. Figures are calculated by the server; only `advice` is AI. */
+export type StaffLossReport = {
+  totalMm: number;
+  totalAmount: number;
+  withoutRate: { posts: number; mm: number };
+  reasons: Array<{ key: StaffLossReason; label: string; why: string; fix: string; mm: number; amount: number; posts: number }>;
+  items: Array<{
+    id: string;
+    siteName: string;
+    clientCategory: SubStaffClientCategory;
+    staffName: string;
+    designation: string;
+    rate: number;
+    lossMm: number;
+    lossAmount: number;
+    monthsLeft: number;
+    mainReason: StaffLossReason;
+    /** Someone of the same designation with no days needed anywhere this month. */
+    suggestedPerson: string | null;
+  }>;
+  advice: StaffLossAdvice | null;
+};
+export type StaffLossReason = "pending" | "vacant" | "shared" | "attendance" | "contract";
+export type StaffLossAdvice = {
+  summary: string;
+  actions: Array<{ title: string; detail: string; sites: string[] }>;
+  savedAt: string;
+  stale: boolean;
+};
+
 /** One project/site's contract period, shared by every staff record on it. */
 export type SubStaffProjectPeriod = {
   siteName: string;

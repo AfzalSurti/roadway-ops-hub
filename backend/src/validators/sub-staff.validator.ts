@@ -45,6 +45,12 @@ export const setPlanDaySchema = z.object({
   value: z.coerce.number().min(0).max(31)
 });
 
+export const lossReportSchema = z.object({
+  year: z.coerce.number().int().min(2000).max(2100),
+  month: z.coerce.number().int().min(1).max(12),
+  clientCategory: clientCategory.optional()
+});
+
 export const generatePlanSchema = z.object({
   year: z.coerce.number().int().min(2000).max(2100),
   month: z.coerce.number().int().min(1).max(12)

@@ -729,7 +729,7 @@ export function isPositionTakenOver(
   });
 }
 
-function isOpenSlotStaffName(staffName: string) {
+export function isOpenSlotStaffName(staffName: string) {
   const name = staffName.trim().toLowerCase();
   return name.includes("to be name") || name.includes("tbd") || name === "vacant";
 }

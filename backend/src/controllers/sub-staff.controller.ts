@@ -1,5 +1,7 @@
 import type { Request, Response } from "express";
 import { subStaffService } from "../services/sub-staff.service.js";
+import { staffLossService } from "../services/staff-loss.service.js";
+import { lossReportSchema } from "../validators/sub-staff.validator.js";
 import { sendSuccess } from "../utils/response.js";
 import type { SubStaffAssignmentStatus, SubStaffClientCategory } from "@prisma/client";
 
@@ -74,6 +76,16 @@ export const subStaffController = {
     const { staffName, year, month, explanation, allocations, clientCategory } = req.body;
     const result = await subStaffService.applyClashSolution(staffName, year, month, explanation, allocations, clientCategory);
     return sendSuccess(res, result);
+  },
+
+  async getLossReport(req: Request, res: Response) {
+    const { year, month, clientCategory } = lossReportSchema.parse(req.query);
+    return sendSuccess(res, await staffLossService.getReportWithAdvice(year, month, clientCategory));
+  },
+
+  async generateLossAdvice(req: Request, res: Response) {
+    const { year, month, clientCategory } = req.body;
+    return sendSuccess(res, await staffLossService.generateAdvice(year, month, clientCategory));
   },
 
   async getPlanGrid(req: Request, res: Response) {

@@ -19,6 +19,7 @@ import {
   tpiPlacementSchema,
   updateTpiStaffSchema,
   generatePlanSchema,
+  lossReportSchema,
   renameProjectSchema,
   setPlanDaySchema,
   setPlanDatesSchema,
@@ -30,14 +31,17 @@ export const subStaffRouter = Router();
 
 subStaffRouter.use(requireAuth);
 
-// Outcomes HOD can look at (view only). Everything registered after the Admin/Accounts gate below —
-// every create, edit, AI call and posting — stays closed to HOD.
+// Outcomes HOD can look at. They change no staff data (the AI loss plan only saves its own answer).
+// Everything registered after the Admin/Accounts gate below —
+// every create, edit and posting — stays closed to HOD.
 const canView = requireRole("ADMIN", "ACCOUNTS", "HOD");
 subStaffRouter.get("/", canView, asyncHandler(subStaffController.list));
 subStaffRouter.get("/clashes", canView, asyncHandler(subStaffController.getClashReport));
 subStaffRouter.get("/project-periods", canView, asyncHandler(subStaffController.listProjectPeriods));
 subStaffRouter.get("/plan", canView, asyncHandler(subStaffController.getPlanGrid));
 subStaffRouter.get("/roster", canView, asyncHandler(tpiStaffController.list));
+subStaffRouter.get("/loss", canView, asyncHandler(subStaffController.getLossReport));
+subStaffRouter.post("/loss/advice", canView, validate(lossReportSchema), asyncHandler(subStaffController.generateLossAdvice));
 
 subStaffRouter.use(requireRole("ADMIN", "ACCOUNTS"));
 

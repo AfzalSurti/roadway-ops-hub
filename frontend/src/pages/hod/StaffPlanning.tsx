@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ClashBoardDialog } from "@/components/substaff/ClashBoardDialog";
+import { LossReportDialog } from "@/components/substaff/LossReportDialog";
 import { ProjectProfileDialog } from "@/components/substaff/ProjectProfileDialog";
 import { StaffProfileDialog } from "@/components/substaff/StaffProfileDialog";
 import { PhaseBadge } from "@/components/substaff/SubStaffPlanTable";
@@ -98,6 +99,7 @@ export default function HodStaffPlanning() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<PersonStatus | "ALL">("ALL");
   const [showBoard, setShowBoard] = useState(false);
+  const [showLoss, setShowLoss] = useState(false);
   const [staff, setStaff] = useState<{ name: string; client?: SubStaffClientCategory } | null>(null);
   const [project, setProject] = useState<string | null>(null);
 
@@ -166,9 +168,9 @@ export default function HodStaffPlanning() {
     {
       label: "Potential loss",
       value: rupees(totals.lossAmount),
-      hint: "MM that can't be used in time",
+      hint: "click for reasons and solution",
       tone: totals.lossAmount > 0 ? RED : GREEN,
-      onClick: () => setTab("projects")
+      onClick: () => setShowLoss(true)
     }
   ];
 
@@ -340,9 +342,14 @@ export default function HodStaffPlanning() {
 
               <div className="grid gap-4 lg:grid-cols-2">
                 <section className="glass-panel p-4 space-y-3">
-                  <div>
-                    <h2 className="text-sm font-semibold">Highest potential loss</h2>
-                    <p className="text-xs text-muted-foreground">Man-months that can't be used before the project period ends.</p>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-semibold">Highest potential loss</h2>
+                      <p className="text-xs text-muted-foreground">Man-months that can't be used before the project period ends.</p>
+                    </div>
+                    <Button size="sm" variant="outline" onClick={() => setShowLoss(true)}>
+                      Reasons &amp; solution
+                    </Button>
                   </div>
                   <ul className="divide-y divide-border/20">
                     {topLoss.map((p) => (
@@ -563,6 +570,16 @@ export default function HodStaffPlanning() {
             client === "ALL" ? "All clients" : CLIENT_NAME[client]
           )
         }
+      />
+      <LossReportDialog
+        open={showLoss}
+        onClose={() => setShowLoss(false)}
+        year={year}
+        month={month}
+        monthLabel={monthLabel}
+        client={client}
+        clientLabel={CLIENT_NAME[client]}
+        onOpenProject={setProject}
       />
       {/* Keyed by month so a popup opens on the month being looked at here. */}
       <StaffProfileDialog

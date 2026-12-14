@@ -57,6 +57,8 @@ import type {
   SubStaffClientCategory,
   SubStaffClashReport,
   SubStaffClashSolution,
+  StaffLossAdvice,
+  StaffLossReport,
   SubStaffPlanRow,
   SubStaffProjectPeriod,
   TpiStaffMember,
@@ -1668,6 +1670,19 @@ export const api = {
     return request<{ updatedCount: number }>("/sub-staff/project-periods", {
       method: "PATCH",
       body: JSON.stringify(payload)
+    });
+  },
+
+  getStaffLossReport(year: number, month: number, clientCategory?: SubStaffClientCategory) {
+    const client = clientCategory ? `&clientCategory=${clientCategory}` : "";
+    return request<StaffLossReport>(`/sub-staff/loss?year=${year}&month=${month}${client}`);
+  },
+
+  /** Asks the AI for a plan (a paid call) and saves it with the report. */
+  generateStaffLossAdvice(year: number, month: number, clientCategory?: SubStaffClientCategory) {
+    return request<StaffLossAdvice>("/sub-staff/loss/advice", {
+      method: "POST",
+      body: JSON.stringify({ year, month, clientCategory })
     });
   },
 
