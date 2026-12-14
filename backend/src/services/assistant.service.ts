@@ -735,13 +735,13 @@ export const assistantService = {
     const lookupCandidate =
       !useDraft && ["STAFF_PROJECTS", "GENERAL_QUERY", "LIST_PROJECTS", "HELP", "UNKNOWN"].includes(action);
     if (lookupCandidate) {
-      const canSeeStaff = ["ADMIN", "ACCOUNTS"].includes(input.user.role);
+      const canSeeStaff = ["ADMIN", "ACCOUNTS", "HOD"].includes(input.user.role);
       const named =
         (await findStaffInMessage(input.message)) ??
         (action === "STAFF_PROJECTS" ? normalizeText((args as Record<string, unknown>).staffName) || null : null);
       if (named) {
         if (!canSeeStaff) {
-          return { status: "completed", action: "STAFF_PROJECTS", reply: "Staff deployment details are only available to Admin and Accounts users." };
+          return { status: "completed", action: "STAFF_PROJECTS", reply: "Staff deployment details are only available to Admin, Accounts and HOD users." };
         }
         return { status: "completed", action: "STAFF_PROJECTS", reply: await describeStaffProjects(named) };
       }

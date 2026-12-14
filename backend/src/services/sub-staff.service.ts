@@ -1595,7 +1595,7 @@ export const subStaffService = {
 
   /** Planning view: every active assignment with its (possibly not-yet-generated) plan for the month,
    * plus the recommended split and a plain-language explanation of how it was worked out. */
-  async getPlanGrid(year: number, month: number) {
+  async getPlanGrid(year: number, month: number, { save = true }: { save?: boolean } = {}) {
     const asOf = new Date(Date.UTC(year, month - 1, 1, 12, 0, 0));
     let assignments = await this._planAssignments(asOf);
     const allocations = new Map<string, PlanAllocation>();
@@ -1618,6 +1618,33 @@ export const subStaffService = {
       const differs =
         Math.abs(cons - allocation.plannedDaysConstruction) > 0.005 || Math.abs(dlp - allocation.plannedDaysDlp) > 0.005;
       if (!differs) continue;
+      if (!save) {
+        // View-only: show the same up-to-date days without storing them.
+        const days = {
+          plannedDaysConstruction: allocation.plannedDaysConstruction,
+          plannedDaysDlp: allocation.plannedDaysDlp
+        };
+        if (plan) Object.assign(plan, days);
+        else {
+          row.inputPlans.push({
+            id: "",
+            assignmentId: row.id,
+            year,
+            month,
+            ...days,
+            autoPlanned: true,
+            postedMm: 0,
+            postedAt: null,
+            prevLastBilledMonth: null,
+            prevLastBilledDate: null,
+            scheduleFromDay: null,
+            scheduleToDay: null,
+            createdAt: asOf,
+            updatedAt: asOf
+          });
+        }
+        continue;
+      }
       syncWrites.push(
         subStaffRepository.upsertPlan(
           row.id,

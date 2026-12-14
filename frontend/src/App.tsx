@@ -51,6 +51,7 @@ import OperationsContract from "./pages/operations/Contract";
 import HodTender from "./pages/hod/Tender";
 import HodAdmin from "./pages/hod/Admin";
 import HodAccount from "./pages/hod/Account";
+import HodStaffPlanning from "./pages/hod/StaffPlanning";
 import InfraBilling from "./pages/infra/Billing";
 import AccountsDashboard from "./pages/accounts/Dashboard";
 import AccountsFinancial from "./pages/accounts/Financial";
@@ -189,6 +190,7 @@ function AppRoutes() {
         <Route path="assets" element={<HodAssets />} />
         <Route path="tender" element={<HodTender />} />
         <Route path="account" element={<HodAccount />} />
+        <Route path="staff-planning" element={<HodStaffPlanning />} />
         <Route path="letter" element={<TenderLetterPreview />} />
       </Route>
 

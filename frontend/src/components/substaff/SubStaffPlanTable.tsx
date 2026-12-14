@@ -49,7 +49,8 @@ export function SubStaffPlanTable({
   rows: SubStaffPlanRow[];
   firstColumnLabel: string;
   renderFirstColumn: (row: SubStaffPlanRow) => ReactNode;
-  onEditPlanDay: (assignmentId: string, field: "construction" | "dlp", value: number) => void;
+  /** Omit for a view-only table: days show as plain numbers, with no Use Suggested / Confirm controls. */
+  onEditPlanDay?: (assignmentId: string, field: "construction" | "dlp", value: number) => void;
   /** Ticking "Confirmed" locks this row's current numbers so a later Generate/Refresh never silently
    * rewrites them — optional since the read-only history views don't need it. */
   onConfirmPlanDay?: (assignmentId: string, confirmed: boolean) => void;
@@ -66,6 +67,9 @@ export function SubStaffPlanTable({
   planYear?: number;
   planMonth?: number;
 }) {
+  const readOnly = !onEditPlanDay;
+  const showConfirmed = readOnly || Boolean(onConfirmPlanDay);
+  const showRowAction = !readOnly && budgetScope === "independent";
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const toggleExpanded = (id: string) =>
     setExpanded((prev) => {
@@ -79,10 +83,10 @@ export function SubStaffPlanTable({
   // counted first, then soonest-ending / highest-rate sites) — so this button just applies them.
   const applyRecommended = (row: SubStaffPlanRow) => {
     if (row.recommendedDaysConstruction !== row.plannedDaysConstruction) {
-      onEditPlanDay(row.assignment.id, "construction", row.recommendedDaysConstruction);
+      onEditPlanDay?.(row.assignment.id, "construction", row.recommendedDaysConstruction);
     }
     if (row.recommendedDaysDlp !== row.plannedDaysDlp) {
-      onEditPlanDay(row.assignment.id, "dlp", row.recommendedDaysDlp);
+      onEditPlanDay?.(row.assignment.id, "dlp", row.recommendedDaysDlp);
     }
   };
   const applyBalanced = () => {
@@ -91,11 +95,11 @@ export function SubStaffPlanTable({
     }
   };
 
-  const columnCount = 14 + (onConfirmPlanDay ? 1 : 0) + (budgetScope === "independent" ? 1 : 0);
+  const columnCount = 14 + (showConfirmed ? 1 : 0) + (showRowAction ? 1 : 0);
 
   return (
     <div className="space-y-2">
-      {budgetScope === "person" ? (
+      {!readOnly && budgetScope === "person" ? (
         <div className="flex justify-end">
           <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={applyBalanced}>
             <Wand2 className="h-3.5 w-3.5" />
@@ -122,8 +126,8 @@ export function SubStaffPlanTable({
               </th>
               <th className="text-right p-2 font-medium w-28">Construction Planned Days</th>
               <th className="text-right p-2 font-medium w-28">DLP Planned Days</th>
-              {onConfirmPlanDay ? <th className="text-center p-2 font-medium">Confirmed</th> : null}
-              {budgetScope === "independent" ? <th className="text-left p-2 font-medium">&nbsp;</th> : null}
+              {showConfirmed ? <th className="text-center p-2 font-medium">Confirmed</th> : null}
+              {showRowAction ? <th className="text-left p-2 font-medium">&nbsp;</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -215,8 +219,8 @@ export function SubStaffPlanTable({
                         onSave={planYear && planMonth ? onEditPlanDates : undefined}
                       />
                     </td>
-                    <td className="p-2 text-right">
-                      <Input
+                    <td className="p-2 text-right tabular-nums">
+                      {readOnly ? (row.plannedDaysConstruction ? row.plannedDaysConstruction.toFixed(1) : "—") : <Input
                         type="number"
                         min="0"
                         max="31"
@@ -230,13 +234,13 @@ export function SubStaffPlanTable({
                         onBlur={(e) => {
                           const next = Number(e.target.value) || 0;
                           if (next !== row.plannedDaysConstruction) {
-                            onEditPlanDay(row.assignment.id, "construction", next);
+                            onEditPlanDay?.(row.assignment.id, "construction", next);
                           }
                         }}
-                      />
+                      />}
                     </td>
-                    <td className="p-2 text-right">
-                      <Input
+                    <td className="p-2 text-right tabular-nums">
+                      {readOnly ? (row.plannedDaysDlp ? row.plannedDaysDlp.toFixed(1) : "—") : <Input
                         type="number"
                         min="0"
                         max="31"
@@ -248,24 +252,24 @@ export function SubStaffPlanTable({
                         className={`h-7 w-20 text-right text-xs ml-auto ${dlpLocked && row.plannedDaysDlp ? "border-destructive" : ""}`}
                         onBlur={(e) => {
                           const next = Number(e.target.value) || 0;
-                          if (next !== row.plannedDaysDlp) onEditPlanDay(row.assignment.id, "dlp", next);
+                          if (next !== row.plannedDaysDlp) onEditPlanDay?.(row.assignment.id, "dlp", next);
                         }}
-                      />
+                      />}
                     </td>
-                    {onConfirmPlanDay ? (
+                    {showConfirmed ? (
                       <td className="p-2 text-center">
-                        <input
+                        {readOnly ? (row.autoPlanned ? "No" : "Yes") : <input
                           type="checkbox"
                           checked={!row.autoPlanned}
                           disabled={Boolean(row.postedAt)}
-                          onChange={(e) => onConfirmPlanDay(row.assignment.id, e.target.checked)}
+                          onChange={(e) => onConfirmPlanDay?.(row.assignment.id, e.target.checked)}
                           title={
                             row.postedAt
                               ? "Posted to Used MM — undo the month's posting to unconfirm"
                               : "Lock this row so Generate/Refresh never rewrites it"
                           }
                           className="h-4 w-4"
-                        />
+                        />}
                         {row.postedAt ? (
                           <div className="mt-1">
                             <Badge variant="outline" className="whitespace-nowrap text-[10px] border-emerald-500/40 text-emerald-700 dark:text-emerald-400">
@@ -275,7 +279,7 @@ export function SubStaffPlanTable({
                         ) : null}
                       </td>
                     ) : null}
-                    {budgetScope === "independent" ? (
+                    {showRowAction ? (
                       <td className="p-2">
                         <Button
                           type="button"
@@ -295,7 +299,7 @@ export function SubStaffPlanTable({
                     <tr className="border-b border-border/10 last:border-0 bg-secondary/20">
                       <td colSpan={columnCount} className="px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
                         {row.planNote}
-                        {differsFromRecommendation ? (
+                        {!readOnly && differsFromRecommendation ? (
                           <span className="block mt-1 text-amber-700 dark:text-amber-400">
                             Saved days ({row.plannedDaysConstruction.toFixed(1)} Constr. / {row.plannedDaysDlp.toFixed(1)} DLP)
                             differ from this recommendation ({row.recommendedDaysConstruction.toFixed(1)} /{" "}

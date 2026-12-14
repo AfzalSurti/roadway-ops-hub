@@ -47,6 +47,7 @@ const hodNav = [
   { to: "/hod/admin", icon: Package, label: "Admin" },
   { to: "/hod/tender", icon: Gavel, label: "Tender Management" },
   { to: "/hod/account", icon: Landmark, label: "Accounts" },
+  { to: "/hod/staff-planning", icon: Users, label: "Staff Planning" },
 ];
 
 const tenderNav = [

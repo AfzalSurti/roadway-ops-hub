@@ -29,9 +29,18 @@ import {
 export const subStaffRouter = Router();
 
 subStaffRouter.use(requireAuth);
+
+// Outcomes HOD can look at (view only). Everything registered after the Admin/Accounts gate below —
+// every create, edit, AI call and posting — stays closed to HOD.
+const canView = requireRole("ADMIN", "ACCOUNTS", "HOD");
+subStaffRouter.get("/", canView, asyncHandler(subStaffController.list));
+subStaffRouter.get("/clashes", canView, asyncHandler(subStaffController.getClashReport));
+subStaffRouter.get("/project-periods", canView, asyncHandler(subStaffController.listProjectPeriods));
+subStaffRouter.get("/plan", canView, asyncHandler(subStaffController.getPlanGrid));
+subStaffRouter.get("/roster", canView, asyncHandler(tpiStaffController.list));
+
 subStaffRouter.use(requireRole("ADMIN", "ACCOUNTS"));
 
-subStaffRouter.get("/", asyncHandler(subStaffController.list));
 subStaffRouter.post("/", validate(upsertSubStaffAssignmentSchema), asyncHandler(subStaffController.create));
 subStaffRouter.post(
   "/import",
@@ -39,7 +48,6 @@ subStaffRouter.post(
   asyncHandler(subStaffController.bulkImport)
 );
 subStaffRouter.get("/options", asyncHandler(subStaffController.getOptions));
-subStaffRouter.get("/clashes", asyncHandler(subStaffController.getClashReport));
 subStaffRouter.get("/clashes/solution", asyncHandler(subStaffController.getSavedClashSolution));
 subStaffRouter.post(
   "/clashes/solution/apply",
@@ -52,7 +60,6 @@ subStaffRouter.post(
   asyncHandler(subStaffController.getClashSolution)
 );
 // TPI company staff roster
-subStaffRouter.get("/roster", asyncHandler(tpiStaffController.list));
 subStaffRouter.post("/roster", validate(createTpiStaffSchema), asyncHandler(tpiStaffController.create));
 subStaffRouter.post("/roster/import", validate(importTpiStaffSchema), asyncHandler(tpiStaffController.importRows));
 subStaffRouter.get("/roster/:memberId/placement", asyncHandler(tpiStaffController.getSavedPlacement));
@@ -69,13 +76,11 @@ subStaffRouter.patch("/roster/:memberId", validate(updateTpiStaffSchema), asyncH
 subStaffRouter.delete("/roster/:memberId", asyncHandler(tpiStaffController.remove));
 
 subStaffRouter.post("/projects/rename", validate(renameProjectSchema), asyncHandler(subStaffController.renameProject));
-subStaffRouter.get("/project-periods", asyncHandler(subStaffController.listProjectPeriods));
 subStaffRouter.patch(
   "/project-periods",
   validate(updateProjectPeriodSchema),
   asyncHandler(subStaffController.updateProjectPeriod)
 );
-subStaffRouter.get("/plan", asyncHandler(subStaffController.getPlanGrid));
 subStaffRouter.post("/plan/generate", validate(generatePlanSchema), asyncHandler(subStaffController.generatePlan));
 subStaffRouter.post("/plan/post", validate(generatePlanSchema), asyncHandler(subStaffController.postMonth));
 subStaffRouter.post("/plan/unpost", validate(generatePlanSchema), asyncHandler(subStaffController.unpostMonth));

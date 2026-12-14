@@ -79,7 +79,8 @@ export const subStaffController = {
   async getPlanGrid(req: Request, res: Response) {
     const year = Number(req.query.year);
     const month = Number(req.query.month);
-    const result = await subStaffService.getPlanGrid(year, month);
+    // HOD only looks: they get the same up-to-date numbers, but opening the page must not save anything.
+    const result = await subStaffService.getPlanGrid(year, month, { save: req.user?.role !== "HOD" });
     return sendSuccess(res, result);
   },
 

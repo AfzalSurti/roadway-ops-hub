@@ -68,7 +68,10 @@ export function StaffProfileDialog({
   onClose,
   designationFilter = "",
   projectFilter = "",
-  clientCategory
+  clientCategory,
+  readOnly = false,
+  initialYear,
+  initialMonth
 }: {
   staffName: string | null;
   onClose: () => void;
@@ -79,11 +82,16 @@ export function StaffProfileDialog({
    * what the user was already looking at, not every assignment this person has. */
   designationFilter?: string;
   projectFilter?: string;
+  /** View only (HOD): same details, nothing editable and no AI placement. */
+  readOnly?: boolean;
+  /** Month the plan opens on — defaults to the current one. Read once, when first mounted. */
+  initialYear?: number;
+  initialMonth?: number;
 }) {
   const queryClient = useQueryClient();
   const now = new Date();
-  const [planYear, setPlanYear] = useState(now.getFullYear());
-  const [planMonth, setPlanMonth] = useState(now.getMonth() + 1);
+  const [planYear, setPlanYear] = useState(initialYear ?? now.getFullYear());
+  const [planMonth, setPlanMonth] = useState(initialMonth ?? now.getMonth() + 1);
   const yearOptions = Array.from({ length: 6 }, (_, i) => now.getFullYear() - 1 + i);
 
   const { data: rows = [], isLoading } = useQuery({
@@ -207,7 +215,7 @@ export function StaffProfileDialog({
             {matches.length} assignment(s){onlyClient ? "" : " across all sites"} — Total MM {totalMm.toFixed(2)} · Used{" "}
             {usedMm.toFixed(2)} · Balance {(totalMm - usedMm).toFixed(2)}
             {filtersActive ? " · breakdown below matches your current page filters" : null}
-            {" · click a Total MM or Used MM value below to correct it directly"}
+            {readOnly ? null : " · click a Total MM or Used MM value below to correct it directly"}
           </DialogDescription>
         </DialogHeader>
         {isLoading ? (
@@ -240,6 +248,7 @@ export function StaffProfileDialog({
                       <td className="p-2">{entry.designation || "—"}</td>
                       <td className="p-2 text-right tabular-nums">{money(entry.rate)}</td>
                       <td className="p-2 text-right">
+                        {readOnly ? entry.totalMm.toFixed(2) : (
                         <input
                           type="number"
                           step="0.01"
@@ -253,8 +262,10 @@ export function StaffProfileDialog({
                             }
                           }}
                         />
+                        )}
                       </td>
                       <td className="p-2 text-right">
+                        {readOnly ? entry.usedMm.toFixed(2) : (
                         <input
                           type="number"
                           step="0.01"
@@ -268,6 +279,7 @@ export function StaffProfileDialog({
                             }
                           }}
                         />
+                        )}
                       </td>
                       <td className="p-2 text-right tabular-nums font-medium">
                         {(entry.totalMm - entry.usedMm).toFixed(2)}
@@ -290,14 +302,14 @@ export function StaffProfileDialog({
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {staffName} has no MM balance left to plan on any current site (MM used up or the project period is
-                  over). Suggested open / vacated positions for the same designation:
+                  over).{readOnly ? "" : " Suggested open / vacated positions for the same designation:"}
                 </p>
-                <PlacementSuggestionsPanel
+                {readOnly ? null : <PlacementSuggestionsPanel
                   queryKey={["staff-placement", staffName.trim().toLowerCase()]}
                   personName={staffName}
                   fetchSaved={() => api.getSavedStaffPlacement(staffName)}
                   fetchNew={(regenerate) => api.getStaffPlacement(staffName, regenerate)}
-                />
+                />}
               </div>
             ) : null}
 
@@ -367,12 +379,12 @@ export function StaffProfileDialog({
                           <SubStaffPlanTable
                             planYear={planYear}
                             planMonth={planMonth}
-                            onEditPlanDates={(assignmentId, from, to) => setPlanDatesMutation.mutate({ assignmentId, from, to })}
+                            onEditPlanDates={readOnly ? undefined : (assignmentId, from, to) => setPlanDatesMutation.mutate({ assignmentId, from, to })}
                             rows={clientRows}
                             firstColumnLabel="Project"
                             renderFirstColumn={(row) => row.assignment.siteName || "—"}
-                            onEditPlanDay={(assignmentId, field, value) => setPlanDayMutation.mutate({ assignmentId, field, value })}
-                            onConfirmPlanDay={(assignmentId, confirmed) => confirmPlanDayMutation.mutate({ assignmentId, confirmed })}
+                            onEditPlanDay={readOnly ? undefined : (assignmentId, field, value) => setPlanDayMutation.mutate({ assignmentId, field, value })}
+                            onConfirmPlanDay={readOnly ? undefined : (assignmentId, confirmed) => confirmPlanDayMutation.mutate({ assignmentId, confirmed })}
                             budgetScope="person"
                           />
                         </div>

@@ -70,9 +70,12 @@ export function ProjectProfileDialog({
   onClose,
   designationFilter = "",
   staffNameFilter = "",
-  designationOptions,
-  staffNameOptions,
-  projectOptions
+  designationOptions = [],
+  staffNameOptions = [],
+  projectOptions = [],
+  readOnly = false,
+  initialYear,
+  initialMonth
 }: {
   projectName: string | null;
   onClose: () => void;
@@ -80,9 +83,15 @@ export function ProjectProfileDialog({
    * what the user was already looking at, not every record on the project. */
   designationFilter?: string;
   staffNameFilter?: string;
-  designationOptions: string[];
-  staffNameOptions: string[];
-  projectOptions: ProjectOption[];
+  /** For the Add / Edit / Replace forms — not needed when read-only. */
+  designationOptions?: string[];
+  staffNameOptions?: string[];
+  projectOptions?: ProjectOption[];
+  /** View only (HOD): same details, nothing editable. */
+  readOnly?: boolean;
+  /** Month the plan opens on — defaults to the current one. Read once, when first mounted. */
+  initialYear?: number;
+  initialMonth?: number;
 }) {
   const queryClient = useQueryClient();
   const [replacingAssignment, setReplacingAssignment] = useState<SubStaffAssignment | null>(null);
@@ -92,8 +101,8 @@ export function ProjectProfileDialog({
   const [newClient, setNewClient] = useState<SubStaffClientCategory | "">("");
   const [addTemplate, setAddTemplate] = useState<Partial<SubStaffFormState> | null>(null);
   const now = new Date();
-  const [planYear, setPlanYear] = useState(now.getFullYear());
-  const [planMonth, setPlanMonth] = useState(now.getMonth() + 1);
+  const [planYear, setPlanYear] = useState(initialYear ?? now.getFullYear());
+  const [planMonth, setPlanMonth] = useState(initialMonth ?? now.getMonth() + 1);
   const yearOptions = Array.from({ length: 6 }, (_, i) => now.getFullYear() - 1 + i);
 
   const { data: rows = [], isLoading } = useQuery({
@@ -237,7 +246,7 @@ export function ProjectProfileDialog({
                 {{ MORTH: "MORTH", NHAI: "NHAI", NH_DIVISION: "NH Division", OTHER: "Other" }[matches[0].clientCategory]}
               </Badge>
             ) : null}
-            <Button
+            {readOnly ? null : <Button
               type="button"
               size="sm"
               variant="ghost"
@@ -249,7 +258,7 @@ export function ProjectProfileDialog({
               }}
             >
               Rename / Change Client
-            </Button>
+            </Button>}
           </DialogTitle>
           {renaming ? (
             <div className="flex flex-wrap items-end gap-2 rounded-xl border border-border/40 bg-secondary/20 p-3">
@@ -287,7 +296,7 @@ export function ProjectProfileDialog({
             {matches.length} staff record(s) on this project — Total MM {totalMm.toFixed(2)} · Used{" "}
             {usedMm.toFixed(2)} · Balance {(totalMm - usedMm).toFixed(2)}
             {filtersActive ? " · breakdown below matches your current page filters" : null}
-            {" · Total MM, Used MM and Last Billed Month / Date can be corrected directly in the table"}
+            {readOnly ? null : " · Total MM, Used MM and Last Billed Month / Date can be corrected directly in the table"}
           </DialogDescription>
         </DialogHeader>
         {isLoading ? (
@@ -298,12 +307,12 @@ export function ProjectProfileDialog({
           <p className="text-sm text-muted-foreground py-6 text-center">No staff records found for this project.</p>
         ) : (
           <div className="space-y-6">
-            {projectName ? <ProjectBillingBar projectName={projectName} rows={matches} /> : null}
-            <div className="flex justify-end">
+            {projectName && !readOnly ? <ProjectBillingBar projectName={projectName} rows={matches} /> : null}
+            {readOnly ? null : <div className="flex justify-end">
               <Button size="sm" className="gap-1.5" onClick={openAddStaff}>
                 <UserPlus className="h-4 w-4" /> Add Staff to this project
               </Button>
-            </div>
+            </div>}
             <div className="overflow-x-auto rounded-xl border border-border/40">
               <table className="w-full text-xs min-w-[1250px]">
                 <thead>
@@ -321,7 +330,7 @@ export function ProjectProfileDialog({
                     <th className="p-2 text-left font-medium">Start</th>
                     <th className="p-2 text-left font-medium">End</th>
                     <th className="p-2 text-left font-medium">Status</th>
-                    <th className="p-2 text-left font-medium">Actions</th>
+                    {readOnly ? null : <th className="p-2 text-left font-medium">Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -332,6 +341,7 @@ export function ProjectProfileDialog({
                       <td className="p-2">{entry.coOrdinator || "—"}</td>
                       <td className="p-2 text-right tabular-nums">{money(entry.rate)}</td>
                       <td className="p-2 text-right">
+                        {readOnly ? entry.totalMm.toFixed(2) : (
                         <input
                           type="number"
                           step="0.01"
@@ -345,8 +355,10 @@ export function ProjectProfileDialog({
                             }
                           }}
                         />
+                        )}
                       </td>
                       <td className="p-2 text-right">
+                        {readOnly ? entry.usedMm.toFixed(2) : (
                         <input
                           type="number"
                           step="0.01"
@@ -360,11 +372,13 @@ export function ProjectProfileDialog({
                             }
                           }}
                         />
+                        )}
                       </td>
                       <td className="p-2 text-right tabular-nums font-medium">
                         {(entry.totalMm - entry.usedMm).toFixed(2)}
                       </td>
                       <td className="p-2">
+                        {readOnly ? (entry.lastBilledMonth ? new Date(entry.lastBilledMonth).toLocaleDateString("en-IN", { month: "short", year: "numeric" }) : "—") : (
                         <input
                           type="month"
                           defaultValue={toMonthInput(entry.lastBilledMonth)}
@@ -380,8 +394,10 @@ export function ProjectProfileDialog({
                             }
                           }}
                         />
+                        )}
                       </td>
                       <td className="p-2">
+                        {readOnly ? (formatDate(entry.lastBilledDate)) : (
                         <input
                           type="date"
                           defaultValue={toDateInput(entry.lastBilledDate)}
@@ -395,6 +411,7 @@ export function ProjectProfileDialog({
                             updateBillingMutation.mutate({ assignmentId: entry.id, patch });
                           }}
                         />
+                        )}
                       </td>
                       <td className="p-2 text-right tabular-nums text-muted-foreground">
                         {entry.startDate && entry.lastBilledDate
@@ -412,7 +429,7 @@ export function ProjectProfileDialog({
                       <td className="p-2">
                         <Badge variant={entry.status === "ACTIVE" ? "secondary" : "outline"}>{entry.status}</Badge>
                       </td>
-                      <td className="p-2">
+                      {readOnly ? null : <td className="p-2">
                         <div className="flex gap-1.5">
                           <Button
                             type="button"
@@ -437,7 +454,7 @@ export function ProjectProfileDialog({
                             </Button>
                           ) : null}
                         </div>
-                      </td>
+                      </td>}
                     </tr>
                   ))}
                 </tbody>
@@ -486,12 +503,12 @@ export function ProjectProfileDialog({
                 <SubStaffPlanTable
                   planYear={planYear}
                   planMonth={planMonth}
-                  onEditPlanDates={(assignmentId, from, to) => setPlanDatesMutation.mutate({ assignmentId, from, to })}
+                  onEditPlanDates={readOnly ? undefined : (assignmentId, from, to) => setPlanDatesMutation.mutate({ assignmentId, from, to })}
                   rows={thisMonthRows}
                   firstColumnLabel="Staff Name"
                   renderFirstColumn={(row) => row.assignment.staffName}
-                  onEditPlanDay={(assignmentId, field, value) => setPlanDayMutation.mutate({ assignmentId, field, value })}
-                  onConfirmPlanDay={(assignmentId, confirmed) => confirmPlanDayMutation.mutate({ assignmentId, confirmed })}
+                  onEditPlanDay={readOnly ? undefined : (assignmentId, field, value) => setPlanDayMutation.mutate({ assignmentId, field, value })}
+                  onConfirmPlanDay={readOnly ? undefined : (assignmentId, confirmed) => confirmPlanDayMutation.mutate({ assignmentId, confirmed })}
                   budgetScope="independent"
                 />
               )}
@@ -569,6 +586,7 @@ export function ProjectProfileDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    {readOnly ? null : <>
     <SubStaffRecordDialog
       entry={editingEntry}
       addTemplate={addTemplate}
@@ -585,6 +603,7 @@ export function ProjectProfileDialog({
       staffNameOptions={staffNameOptions}
       projectOptions={projectOptions}
     />
+    </>}
     </>
   );
 }

@@ -58,7 +58,8 @@ export function ClashBoardDialog({
   onClientChange: (client: ClientFilter) => void;
   onOpenStaff: (clash: Clash) => void;
   onOpenProject: (siteName: string) => void;
-  onOpenSolution: (clash: Clash) => void;
+  /** AI solution — omit for a view-only board. */
+  onOpenSolution?: (clash: Clash) => void;
   onDownloadReport: () => void;
 }) {
   const [search, setSearch] = useState("");
@@ -185,7 +186,7 @@ export function ClashBoardDialog({
                 <th scope="col" className="p-3 text-right font-medium">Days Needed</th>
                 <th scope="col" className="p-3 text-right font-medium">Days Planned</th>
                 <th scope="col" className="p-3 text-left font-medium">Status</th>
-                <th scope="col" className="p-3 text-right font-medium">Action</th>
+                {onOpenSolution ? <th scope="col" className="p-3 text-right font-medium">Action</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -250,11 +251,13 @@ export function ClashBoardDialog({
                   <td className={`p-3 text-xs font-medium ${loadingPlan ? "text-muted-foreground" : STATUS[p.status].text}`}>
                     {loadingPlan ? "…" : STATUS[p.status].label}
                   </td>
-                  <td className="p-3 text-right">
-                    <Button type="button" size="sm" variant="outline" className="gap-1" onClick={() => onOpenSolution(p.clash)}>
-                      <Sparkles className="h-3.5 w-3.5" /> Solution
-                    </Button>
-                  </td>
+                  {onOpenSolution ? (
+                    <td className="p-3 text-right">
+                      <Button type="button" size="sm" variant="outline" className="gap-1" onClick={() => onOpenSolution(p.clash)}>
+                        <Sparkles className="h-3.5 w-3.5" /> Solution
+                      </Button>
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
