@@ -154,8 +154,7 @@ export const updateProjectPeriodSchema = z.object({
 export const setPlanDatesSchema = z.object({
   year: z.coerce.number().int().min(2000).max(2100),
   month: z.coerce.number().int().min(1).max(12),
-  from: z.coerce.number().int().min(1).max(31).nullable(),
-  to: z.coerce.number().int().min(1).max(31).nullable()
+  days: z.array(z.number().int().min(1).max(31)).min(1).max(31).nullable()
 });
 
 export const renameProjectSchema = z.object({

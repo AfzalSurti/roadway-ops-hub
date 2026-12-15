@@ -102,7 +102,7 @@ export const subStaffController = {
   },
 
   async setPlanDates(req: Request, res: Response) {
-    const result = await subStaffService.setPlanDates(req.params.id, req.body.year, req.body.month, req.body.from, req.body.to);
+    const result = await subStaffService.setPlanDates(req.params.id, req.body.year, req.body.month, req.body.days);
     return sendSuccess(res, result);
   },
 

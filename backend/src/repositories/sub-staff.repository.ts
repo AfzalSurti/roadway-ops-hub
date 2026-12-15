@@ -150,11 +150,13 @@ export const subStaffRepository = {
     );
   },
 
-  setPlanDates(assignmentId: string, year: number, month: number, from: number | null, to: number | null) {
+  /** `days` are days of the month; empty = back to automatic dates. */
+  setPlanDates(assignmentId: string, year: number, month: number, days: number[]) {
+    const dates = { scheduleDays: days, scheduleFromDay: null, scheduleToDay: null };
     return prisma.subStaffInputPlan.upsert({
       where: { assignmentId_year_month: { assignmentId, year, month } },
-      create: { assignmentId, year, month, scheduleFromDay: from, scheduleToDay: to, autoPlanned: false },
-      update: { scheduleFromDay: from, scheduleToDay: to }
+      create: { assignmentId, year, month, ...dates, autoPlanned: false },
+      update: dates
     });
   },
 

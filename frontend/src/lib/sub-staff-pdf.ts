@@ -591,7 +591,7 @@ export function downloadClashReport(
   }
   autoTable(doc, {
     startY: 28,
-    head: [["Staff", "Project", "Designation", "Rate", "Phase", "Balance MM", "Months Left", "Needs (days)", "Planned (days)", "Suggestion"]],
+    head: [["Staff", "Project", "Designation", "Rate", "Phase", "Balance MM", "Project Balance MM", "Needs (days)", "Planned (days)", "Suggestion"]],
     body,
     theme: "grid",
     margin: { left: MARGIN, right: MARGIN },
@@ -622,7 +622,7 @@ export function downloadClashReport(
     drawHeader(doc, "Open Positions Needing Staff", `${monthLabel} — vacant designations that still need attendance`);
     autoTable(doc, {
       startY: 28,
-      head: [["Project", "Designation", "Status", "Phase", "Balance MM", "Months Left", "Needs (days)", "Suggested staff (same designation)"]],
+      head: [["Project", "Designation", "Status", "Phase", "Balance MM", "Project Balance MM", "Needs (days)", "Suggested staff (same designation)"]],
       body: openPositions.map((o) => {
         const m = o.row.metrics;
         const balance = m.currentPhase === "DLP" ? m.staffBalanceMmDlp : m.staffBalanceMmConstruction;
@@ -653,7 +653,7 @@ export function downloadClashReport(
     doc.setFontSize(7.5);
     doc.setTextColor(107, 114, 128);
     doc.text(
-      `Days needed = balance MM / months left x 30 (max 30). Planned = this month's 30-day split across the person's sites.  ·  Generated ${formatDate(new Date().toISOString())}  ·  Page ${i} of ${pages}`,
+      `Days needed = balance MM / project balance MM x 30 (max 30). Planned = this month's 30-day split across the person's sites.  ·  Generated ${formatDate(new Date().toISOString())}  ·  Page ${i} of ${pages}`,
       pageWidth(doc) - MARGIN,
       doc.internal.pageSize.getHeight() - 6,
       { align: "right" }

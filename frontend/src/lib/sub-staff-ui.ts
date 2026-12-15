@@ -79,6 +79,32 @@ export function formatScheduleRange(schedule: { ranges: Array<{ from: string; to
   return `${parts.join(", ")} ${month}`;
 }
 
+/** Days of the month as text: [1, 10, 11, 12, 20] -> "01, 10-12, 20". */
+export function formatDayList(days: number[]) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const runs: Array<[number, number]> = [];
+  for (const d of [...days].sort((a, b) => a - b)) {
+    const last = runs[runs.length - 1];
+    if (last && d === last[1] + 1) last[1] = d;
+    else runs.push([d, d]);
+  }
+  return runs.map(([from, to]) => (from === to ? pad(from) : `${pad(from)}-${pad(to)}`)).join(", ");
+}
+
+/** Reads typed dates like "01, 10, 15-20" into days of the month; null when something isn't a valid day. */
+export function parseDayList(text: string, daysInMonth: number) {
+  const days = new Set<number>();
+  for (const part of text.replace(/\s*[-–]\s*/g, "-").split(/[,\s]+/).filter(Boolean)) {
+    const match = /^(\d{1,2})(?:-(\d{1,2}))?$/.exec(part);
+    if (!match) return null;
+    const from = Number(match[1]);
+    const to = Number(match[2] ?? match[1]);
+    if (from < 1 || to > daysInMonth || from > to) return null;
+    for (let d = from; d <= to; d += 1) days.add(d);
+  }
+  return [...days].sort((a, b) => a - b);
+}
+
 /**
  * Replace is offered for anyone active, and for someone who has Left with MM still unused until a
  * named person has actually taken over their position ("Replacement for <name>"). If an open

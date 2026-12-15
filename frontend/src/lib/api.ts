@@ -1690,11 +1690,11 @@ export const api = {
     return request<SubStaffPlanRow[]>(`/sub-staff/plan?year=${year}&month=${month}`);
   },
 
-  /** Sets a row's attendance dates by hand (days of month, inclusive); null/null = back to automatic. */
-  setSubStaffPlanDates(assignmentId: string, year: number, month: number, from: number | null, to: number | null) {
+  /** Sets a row's attendance dates by hand (days of the month, e.g. [1, 10, 15]); null = back to automatic. */
+  setSubStaffPlanDates(assignmentId: string, year: number, month: number, days: number[] | null) {
     return request<SubStaffPlanRow[]>(`/sub-staff/${assignmentId}/plan/dates`, {
       method: "PATCH",
-      body: JSON.stringify({ year, month, from, to })
+      body: JSON.stringify({ year, month, days })
     });
   },
 

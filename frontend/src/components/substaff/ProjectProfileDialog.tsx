@@ -118,8 +118,8 @@ export function ProjectProfileDialog({
   });
 
   const setPlanDatesMutation = useMutation({
-    mutationFn: ({ assignmentId, from, to }: { assignmentId: string; from: number | null; to: number | null }) =>
-      api.setSubStaffPlanDates(assignmentId, planYear, planMonth, from, to),
+    mutationFn: ({ assignmentId, days }: { assignmentId: string; days: number[] | null }) =>
+      api.setSubStaffPlanDates(assignmentId, planYear, planMonth, days),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["sub-staff-plan", planYear, planMonth] }),
     onError: (error) => toast.error(error instanceof Error ? error.message : "Could not set the dates")
   });
@@ -485,7 +485,7 @@ export function ProjectProfileDialog({
                 <SubStaffPlanTable
                   planYear={planYear}
                   planMonth={planMonth}
-                  onEditPlanDates={readOnly ? undefined : (assignmentId, from, to) => setPlanDatesMutation.mutate({ assignmentId, from, to })}
+                  onEditPlanDates={readOnly ? undefined : (assignmentId, days) => setPlanDatesMutation.mutate({ assignmentId, days })}
                   rows={thisMonthRows}
                   firstColumnLabel="Staff Name"
                   renderFirstColumn={(row) => row.assignment.staffName}

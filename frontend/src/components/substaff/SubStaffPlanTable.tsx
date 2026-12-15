@@ -61,8 +61,8 @@ export function SubStaffPlanTable({
    * server's split of their 30-day month across all of them. "independent": each row is a different
    * person (e.g. all staff on one project) — each row gets its own small action instead. */
   budgetScope: "person" | "independent";
-  /** Set a row's dates by hand (days of the month); null/null = back to automatic. Omit = read-only. */
-  onEditPlanDates?: (assignmentId: string, from: number | null, to: number | null) => void;
+  /** Set a row's dates by hand (days of the month); null = back to automatic. Omit = read-only. */
+  onEditPlanDates?: (assignmentId: string, days: number[] | null) => void;
   /** The month the rows are for — needed to edit dates. */
   planYear?: number;
   planMonth?: number;

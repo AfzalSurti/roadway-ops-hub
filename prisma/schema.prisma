@@ -1274,7 +1274,9 @@ model SubStaffInputPlan {
   /// The assignment's Last Billed Month / Date before posting moved them to this month, for Undo.
   prevLastBilledMonth     DateTime?
   prevLastBilledDate      DateTime?
-  /// Dates set by hand for this month (day of month, inclusive); null = laid out automatically.
+  /// Dates set by hand for this month (days of the month, e.g. 1, 10, 15, 20); empty = laid out automatically.
+  scheduleDays            Int[]              @default([])
+  /// Older hand-set dates saved as one from-to range; only read while scheduleDays is empty.
   scheduleFromDay         Int?
   scheduleToDay           Int?
   createdAt               DateTime           @default(now())
