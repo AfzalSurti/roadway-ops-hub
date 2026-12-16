@@ -5,6 +5,7 @@ export const projectBillingRepository = {
   listByProject(projectId: string) {
     return prisma.projectBillingEntry.findMany({
       where: { projectId },
+      include: { lines: true },
       orderBy: { sortOrder: "asc" }
     });
   },

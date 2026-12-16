@@ -646,9 +646,63 @@ export type ProjectBillingEntry = {
   chequeAmount: number;
   amountHold: number;
   gstReceived: number;
+  /** Claim worked out from the project's Bill Setup rather than typed in as one total. */
+  isDetailed: boolean;
+  /** Percentage bills only: the contractor's total cost up to this bill. */
+  contractorCost: number;
+  lines: BillingLine[];
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
+};
+
+/** What one bill claims for one item; `name` is who/what it was when billed. */
+export type BillingLine = { itemId: string; name: string; qty: number; amount: number };
+
+export type BillingHead =
+  | "KEY_STAFF"
+  | "SUB_STAFF"
+  | "SUPPORT_STAFF"
+  | "TRANSPORT"
+  | "DUTY_TRAVEL"
+  | "OFFICE_RENT"
+  | "OFFICE_SUPPLIES"
+  | "FURNITURE"
+  | "REPORTS"
+  | "SURVEY"
+  | "CONTINGENCIES";
+
+export type BillingItem = {
+  id: string;
+  head: BillingHead;
+  description: string;
+  name: string;
+  rate: number;
+  contractQty: number;
+  openingQty: number;
+};
+
+/** How a project's RA bills are worked out: heads of rate x quantity, or a % of the contractor's cost. */
+export type BillingContract = {
+  type: "HEAD_WISE" | "PERCENTAGE";
+  gstMode: "CGST_SGST" | "IGST";
+  percentage: number;
+  openingAmount: number;
+  tdsPercent: number;
+  items: BillingItem[];
+};
+
+export type BillingContractPayload = Omit<BillingContract, "items"> & {
+  items: Array<Omit<BillingItem, "id"> & { id?: string }>;
+};
+
+export type DetailedBillPayload = {
+  date: string | null;
+  raBillNo: string;
+  billNo: string;
+  month: string;
+  contractorCost: number;
+  lines: Array<{ itemId: string; qty: number }>;
 };
 
 export type ProjectBillingSummaryRow = {

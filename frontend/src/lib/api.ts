@@ -49,6 +49,9 @@ import type {
   LetterProjectItem,
   OvertimeRequestItem,
   PastOvertimeAccessItem,
+  BillingContract,
+  BillingContractPayload,
+  DetailedBillPayload,
   ProjectBillingEntry,
   ProjectBillingSummary,
   SubStaffAssignment,
@@ -1505,6 +1508,31 @@ export const api = {
     }>(`/project-billing/project/${projectId}/import`, {
       method: "POST",
       body: JSON.stringify({ rows })
+    });
+  },
+
+  getBillingContract(projectId: string) {
+    return request<BillingContract | null>(`/project-billing/project/${projectId}/contract`);
+  },
+
+  saveBillingContract(projectId: string, payload: BillingContractPayload) {
+    return request<BillingContract>(`/project-billing/project/${projectId}/contract`, {
+      method: "PUT",
+      body: JSON.stringify(payload)
+    });
+  },
+
+  createDetailedBill(projectId: string, payload: DetailedBillPayload) {
+    return request<ProjectBillingEntry>(`/project-billing/project/${projectId}/detailed`, {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+  },
+
+  updateDetailedBill(id: string, payload: DetailedBillPayload) {
+    return request<ProjectBillingEntry>(`/project-billing/${id}/detailed`, {
+      method: "PUT",
+      body: JSON.stringify(payload)
     });
   },
 

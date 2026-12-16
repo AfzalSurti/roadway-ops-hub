@@ -26,3 +26,53 @@ export const upsertBillingEntrySchema = z.object({
 export const bulkImportBillingEntriesSchema = z.object({
   rows: z.array(upsertBillingEntrySchema).min(1, "No rows to import")
 });
+
+const amount = z.number().min(0).max(1e12);
+
+const billHead = z.enum([
+  "KEY_STAFF",
+  "SUB_STAFF",
+  "SUPPORT_STAFF",
+  "TRANSPORT",
+  "DUTY_TRAVEL",
+  "OFFICE_RENT",
+  "OFFICE_SUPPLIES",
+  "FURNITURE",
+  "REPORTS",
+  "SURVEY",
+  "CONTINGENCIES"
+]);
+
+export const billingContractSchema = z.object({
+  type: z.enum(["HEAD_WISE", "PERCENTAGE"]),
+  gstMode: z.enum(["CGST_SGST", "IGST"]),
+  percentage: z.number().min(0).max(100),
+  openingAmount: amount,
+  tdsPercent: z.number().min(0).max(100),
+  items: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        head: billHead,
+        description: z.string().trim().min(1, "Every item needs a description").max(300),
+        name: z.string().trim().max(200),
+        rate: amount,
+        contractQty: amount,
+        openingQty: amount
+      })
+    )
+    .max(300)
+});
+
+export const detailedBillSchema = z.object({
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date")
+    .nullable()
+    .optional(),
+  raBillNo: z.string().trim().max(100),
+  billNo: z.string().trim().max(100),
+  month: z.string().trim().max(60),
+  contractorCost: amount,
+  lines: z.array(z.object({ itemId: z.string(), qty: amount })).max(300)
+});

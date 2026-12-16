@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { projectBillingService } from "../services/project-billing.service.js";
+import { detailedBillService } from "../services/detailed-bill.service.js";
 import { sendSuccess } from "../utils/response.js";
 
 export const projectBillingController = {
@@ -25,6 +26,26 @@ export const projectBillingController = {
 
   async remove(req: Request, res: Response) {
     const result = await projectBillingService.remove(req.params.id);
+    return sendSuccess(res, result);
+  },
+
+  async getContract(req: Request, res: Response) {
+    const result = await detailedBillService.getContract(req.params.projectId);
+    return sendSuccess(res, result);
+  },
+
+  async saveContract(req: Request, res: Response) {
+    const result = await detailedBillService.saveContract(req.params.projectId, req.body);
+    return sendSuccess(res, result);
+  },
+
+  async createDetailed(req: Request, res: Response) {
+    const result = await detailedBillService.createBill(req.params.projectId, req.body);
+    return sendSuccess(res, result, 201);
+  },
+
+  async updateDetailed(req: Request, res: Response) {
+    const result = await detailedBillService.updateBill(req.params.id, req.body);
     return sendSuccess(res, result);
   },
 

@@ -84,11 +84,15 @@ export const projectRepository = {
           tx.projectDprOverview.findUnique({ where: { projectId: fromProjectId }, select: { id: true } }),
           tx.projectDprOverview.findUnique({ where: { projectId: toProjectId }, select: { id: true } })
         ]);
+      const billingContracts = await tx.projectBillingContract.count({
+        where: { projectId: { in: [fromProjectId, toProjectId] } }
+      });
 
       const conflicts = [
         sourceFinancial && targetFinancial ? "Financial plans" : null,
         sourceRequisition && targetRequisition ? "Project requisition forms" : null,
-        sourceDpr && targetDpr ? "DPR overviews" : null
+        sourceDpr && targetDpr ? "DPR overviews" : null,
+        billingContracts > 1 ? "Bill setups" : null
       ].filter(Boolean);
       if (conflicts.length) {
         throw new Error(`Cannot merge because both projects have ${conflicts.join(", ")}. Consolidate those records first.`);
@@ -102,6 +106,7 @@ export const projectRepository = {
         tx.projectDprOverview.updateMany({ where: { projectId: fromProjectId }, data: { projectId: toProjectId } }),
         tx.expenseSheet.updateMany({ where: { projectId: fromProjectId }, data: { projectId: toProjectId } }),
         tx.projectBillingEntry.updateMany({ where: { projectId: fromProjectId }, data: { projectId: toProjectId } }),
+        tx.projectBillingContract.updateMany({ where: { projectId: fromProjectId }, data: { projectId: toProjectId } }),
         tx.letterProject.updateMany({ where: { linkedProjectId: fromProjectId }, data: { linkedProjectId: toProjectId } }),
         tx.contractActivity.updateMany({ where: { linkedProjectId: fromProjectId }, data: { linkedProjectId: toProjectId } }),
         tx.subStaffAssignment.updateMany({
@@ -164,6 +169,7 @@ export const projectRepository = {
       prisma.projectDprOverview.count({ where: { projectId } }),
       prisma.expenseSheet.count({ where: { projectId } }),
       prisma.projectBillingEntry.count({ where: { projectId } }),
+      prisma.projectBillingContract.count({ where: { projectId } }),
       prisma.letterProject.count({ where: { linkedProjectId: projectId } }),
       prisma.contractActivity.count({ where: { linkedProjectId: projectId } })
     ]);

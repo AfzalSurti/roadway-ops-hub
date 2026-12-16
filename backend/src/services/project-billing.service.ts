@@ -1,5 +1,6 @@
 import { projectBillingRepository } from "../repositories/project-billing.repository.js";
-import { notFound } from "../utils/errors.js";
+import { detailedBillRepository } from "../repositories/detailed-bill.repository.js";
+import { badRequest, notFound } from "../utils/errors.js";
 
 type BillingEntryFields = {
   date?: string | null;
@@ -95,6 +96,13 @@ export const projectBillingService = {
   async update(id: string, payload: BillingEntryFields) {
     const existing = await projectBillingRepository.findById(id);
     if (!existing) throw notFound("Billing entry not found");
+    if (
+      existing.isDetailed &&
+      payload.basicAmountClaimed !== undefined &&
+      round2(payload.basicAmountClaimed) !== existing.basicAmountClaimed
+    ) {
+      throw badRequest("This bill's claimed amount comes from its details — change it from the bill's Summary.");
+    }
     return projectBillingRepository.update(id, {
       date: parseDateField(payload.date),
       raBillNo: payload.raBillNo?.trim(),
@@ -107,6 +115,12 @@ export const projectBillingService = {
   async remove(id: string) {
     const existing = await projectBillingRepository.findById(id);
     if (!existing) throw notFound("Billing entry not found");
+    if (existing.isDetailed) {
+      const bills = await detailedBillRepository.listDetailed(existing.projectId);
+      if (bills[bills.length - 1]?.id !== id) {
+        throw badRequest("Only the latest bill can be deleted — later bills are worked out on top of this one.");
+      }
+    }
     await projectBillingRepository.delete(id);
     return { deleted: true };
   },

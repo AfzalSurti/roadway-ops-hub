@@ -22,9 +22,12 @@ import {
   emptyBillForm,
   type BillFormState
 } from "@/components/billing/BillFormFields";
+import { BillSetupDialog } from "@/components/billing/BillSetupDialog";
+import { BillSummaryDialog } from "@/components/billing/BillSummaryDialog";
+import { DetailedBillDialog } from "@/components/billing/DetailedBillDialog";
 import { BillImportDialog } from "@/components/billing/BillImportDialog";
 import { downloadBillingImportTemplate } from "@/lib/billing-import";
-import { Download, FileUp, Landmark, Loader2, Plus, Trash2 } from "lucide-react";
+import { Download, FileUp, Landmark, ListTree, Loader2, Plus, Settings2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 function money(value: number) {
@@ -47,6 +50,10 @@ export default function AccountsBillingLedger() {
   const [addForm, setAddForm] = useState<BillFormState>(emptyBillForm);
   const [editingBill, setEditingBill] = useState<ProjectBillingEntry | null>(null);
   const [editForm, setEditForm] = useState<BillFormState>(emptyBillForm);
+  const [showSetup, setShowSetup] = useState(false);
+  const [summaryBill, setSummaryBill] = useState<ProjectBillingEntry | null>(null);
+  /** The RA bill being made (entry: null) or changed; null = dialog closed. */
+  const [detailedBill, setDetailedBill] = useState<{ entry: ProjectBillingEntry | null } | null>(null);
 
   const { data: eligibleProjects = [], isLoading: loadingProjects } = useQuery({
     queryKey: ["billing-projects"],
@@ -74,6 +81,12 @@ export default function AccountsBillingLedger() {
   const { data: entries = [], isLoading: loadingEntries } = useQuery({
     queryKey: ["billing-entries", activeProjectId],
     queryFn: () => api.getProjectBillingEntries(activeProjectId),
+    enabled: Boolean(activeProjectId)
+  });
+
+  const { data: contract = null, isSuccess: contractLoaded } = useQuery({
+    queryKey: ["billing-contract", activeProjectId],
+    queryFn: () => api.getBillingContract(activeProjectId),
     enabled: Boolean(activeProjectId)
   });
 
@@ -176,7 +189,10 @@ export default function AccountsBillingLedger() {
           <div className="flex items-center justify-between mb-3">
             <div>
               <h2 className="text-base font-semibold">Bills</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">Click a bill to view or edit its full details.</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Click a bill to view or edit its full details.
+                {contractLoaded && !contract ? " Fill in Bill Setup once to make RA bills from staff and rates." : ""}
+              </p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button
@@ -197,9 +213,29 @@ export default function AccountsBillingLedger() {
                 <FileUp className="h-4 w-4" />
                 Import Excel
               </Button>
-              <Button className="gap-1.5" onClick={() => setShowAddBill(true)}>
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setShowAddBill(true)}>
                 <Plus className="h-4 w-4" />
                 Add Bill
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                disabled={!contractLoaded || loadingEntries}
+                onClick={() => setShowSetup(true)}
+              >
+                <Settings2 className="h-4 w-4" />
+                Bill Setup
+              </Button>
+              <Button
+                size="sm"
+                className="gap-1.5"
+                disabled={!contract || loadingEntries}
+                title={contract ? undefined : "Fill in the Bill Setup first"}
+                onClick={() => setDetailedBill({ entry: null })}
+              >
+                <Plus className="h-4 w-4" />
+                Make RA Bill
               </Button>
             </div>
           </div>
@@ -244,7 +280,22 @@ export default function AccountsBillingLedger() {
                       onClick={() => openEdit(entry)}
                     >
                       <td className="p-2.5 whitespace-nowrap">{formatDate(entry.date)}</td>
-                      <td className="p-2.5">{entry.raBillNo || "—"}</td>
+                      <td className="p-2.5 whitespace-nowrap">
+                        {entry.raBillNo || "—"}
+                        {entry.isDetailed && contract ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="ml-2 h-6 gap-1 px-2 text-xs"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSummaryBill(entry);
+                            }}
+                          >
+                            <ListTree className="h-3.5 w-3.5" /> Summary
+                          </Button>
+                        ) : null}
+                      </td>
                       <td className="p-2.5">{entry.billNo || "—"}</td>
                       <td className="p-2.5">{entry.month || "—"}</td>
                       <td className="p-2.5 text-right tabular-nums">{money(entry.basicAmountClaimed)}</td>
@@ -357,6 +408,42 @@ export default function AccountsBillingLedger() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {activeProjectId ? (
+        <BillSetupDialog
+          open={showSetup}
+          onOpenChange={setShowSetup}
+          projectId={activeProjectId}
+          contract={contract}
+          entries={entries}
+        />
+      ) : null}
+
+      {contract ? (
+        <DetailedBillDialog
+          open={Boolean(detailedBill)}
+          onOpenChange={(open) => !open && setDetailedBill(null)}
+          projectId={activeProjectId}
+          contract={contract}
+          entries={entries}
+          editing={detailedBill?.entry ?? null}
+          onSaved={refresh}
+        />
+      ) : null}
+
+      {summaryBill && contract ? (
+        <BillSummaryDialog
+          entry={summaryBill}
+          contract={contract}
+          entries={entries}
+          project={projectDetail?.project}
+          onClose={() => setSummaryBill(null)}
+          onEdit={() => {
+            setDetailedBill({ entry: summaryBill });
+            setSummaryBill(null);
+          }}
+        />
+      ) : null}
 
       {activeProjectId ? (
         <BillImportDialog

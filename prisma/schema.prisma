@@ -189,6 +189,7 @@ model Project {
   /// Contract(s) this project was created from via "Create Project" (Contract -> Project autofill)
   contractActivities      ContractActivity[]
   billingEntries          ProjectBillingEntry[]
+  billingContract         ProjectBillingContract?
   subStaffAssignments     SubStaffAssignment[]
 
   @@index([name])
@@ -1154,32 +1155,106 @@ model PastOvertimeAccess {
 /// claimed/passed amounts, GST, and the payment-received breakdown TDS/SD/GST/cheque/hold). A simple
 /// ledger with no enforced workflow, unlike ProjectFinancialRaBill's percentage-of-item planning.
 model ProjectBillingEntry {
-  id                 String    @id @default(cuid())
+  id                 String               @id @default(cuid())
   projectId          String
   date               DateTime?
-  raBillNo           String    @default("")
-  billNo             String    @default("")
-  month              String    @default("")
-  basicAmountClaimed Float     @default(0)
-  basicAmountPassed  Float     @default(0)
-  gstAmount          Float     @default(0)
-  totalAmount        Float     @default(0)
-  creditAmount       Float     @default(0)
-  creditGst          Float     @default(0)
-  creditTotal        Float     @default(0)
-  tds                Float     @default(0)
-  sdRetention        Float     @default(0)
-  gstDeduction       Float     @default(0)
-  amountToReceive    Float     @default(0)
-  chequeAmount       Float     @default(0)
-  amountHold         Float     @default(0)
-  gstReceived        Float     @default(0)
-  sortOrder          Int       @default(0)
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
-  project            Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  raBillNo           String               @default("")
+  billNo             String               @default("")
+  month              String               @default("")
+  basicAmountClaimed Float                @default(0)
+  basicAmountPassed  Float                @default(0)
+  gstAmount          Float                @default(0)
+  totalAmount        Float                @default(0)
+  creditAmount       Float                @default(0)
+  creditGst          Float                @default(0)
+  creditTotal        Float                @default(0)
+  tds                Float                @default(0)
+  sdRetention        Float                @default(0)
+  gstDeduction       Float                @default(0)
+  amountToReceive    Float                @default(0)
+  chequeAmount       Float                @default(0)
+  amountHold         Float                @default(0)
+  gstReceived        Float                @default(0)
+  /// True when the claim was worked out from the project's bill setup (lines below, or a % of the
+  /// contractor's cost) instead of being typed in as one total.
+  isDetailed         Boolean              @default(false)
+  /// PERCENTAGE bills only: the contractor's total cost up to this bill.
+  contractorCost     Float                @default(0)
+  sortOrder          Int                  @default(0)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  project            Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  lines              ProjectBillingLine[]
 
   @@index([projectId, sortOrder])
+}
+
+enum BillingContractType {
+  /// Heads of rate x quantity — staff, vehicles, rent... (like the NHAI "RA-02" bill)
+  HEAD_WISE
+  /// A % of the contractor's cost (like the testing-firm "RA-01" bill)
+  PERCENTAGE
+}
+
+enum BillingGstMode {
+  CGST_SGST
+  IGST
+}
+
+/// How one project's RA bills are worked out. Till-last-bill, cumulative and balance figures are never
+/// stored — they're derived from the bill lines.
+model ProjectBillingContract {
+  id            String               @id @default(cuid())
+  projectId     String               @unique
+  type          BillingContractType
+  gstMode       BillingGstMode       @default(CGST_SGST)
+  /// PERCENTAGE only: e.g. 0.414
+  percentage    Float                @default(0)
+  /// PERCENTAGE only: amount already billed before bills were made here.
+  openingAmount Float                @default(0)
+  /// TDS shown on the bill, as a % of the amount before GST; 0 = not shown.
+  tdsPercent    Float                @default(0)
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  project       Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items         ProjectBillingItem[]
+}
+
+/// One billable row of a HEAD_WISE contract: a staff position, vehicle, report, rent...
+model ProjectBillingItem {
+  id          String                 @id @default(cuid())
+  contractId  String
+  /// Head code (KEY_STAFF, SUB_STAFF, SUPPORT_STAFF, TRANSPORT, ...)
+  head        String
+  description String
+  /// Person, vehicle number, etc.
+  name        String                 @default("")
+  rate        Float                  @default(0)
+  /// Contracted man-months / months / trips / copies.
+  contractQty Float                  @default(0)
+  /// Quantity already billed before bills were made here.
+  openingQty  Float                  @default(0)
+  sortOrder   Int                    @default(0)
+  contract    ProjectBillingContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  lines       ProjectBillingLine[]
+
+  @@index([contractId, sortOrder])
+}
+
+/// What one bill claims for one item.
+model ProjectBillingLine {
+  id      String              @id @default(cuid())
+  entryId String
+  itemId  String
+  /// The item's name when billed, so an old bill still shows who was there then.
+  name    String              @default("")
+  qty     Float
+  amount  Float
+  entry   ProjectBillingEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  item    ProjectBillingItem  @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([entryId, itemId])
+  @@index([itemId])
 }
 
 /// Intermediate / sub-professional staff deployment (CAD Expert, Horticulture, Highway/Bridge Design

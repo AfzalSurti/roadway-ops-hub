@@ -5,7 +5,9 @@ import { requireRole } from "../middleware/rbac.js";
 import { validate } from "../middleware/validate.js";
 import { asyncHandler } from "../utils/async-handler.js";
 import {
+  billingContractSchema,
   bulkImportBillingEntriesSchema,
+  detailedBillSchema,
   upsertBillingEntrySchema
 } from "../validators/project-billing.validator.js";
 
@@ -23,8 +25,24 @@ projectBillingRouter.get(
   requireRole("ADMIN", "HOD", "INFRA", "ACCOUNTS"),
   asyncHandler(projectBillingController.listByProject)
 );
+projectBillingRouter.get(
+  "/project/:projectId/contract",
+  requireRole("ADMIN", "HOD", "INFRA", "ACCOUNTS"),
+  asyncHandler(projectBillingController.getContract)
+);
 
 projectBillingRouter.use(requireRole("ADMIN", "ACCOUNTS"));
+projectBillingRouter.put(
+  "/project/:projectId/contract",
+  validate(billingContractSchema),
+  asyncHandler(projectBillingController.saveContract)
+);
+projectBillingRouter.post(
+  "/project/:projectId/detailed",
+  validate(detailedBillSchema),
+  asyncHandler(projectBillingController.createDetailed)
+);
+projectBillingRouter.put("/:id/detailed", validate(detailedBillSchema), asyncHandler(projectBillingController.updateDetailed));
 projectBillingRouter.post(
   "/project/:projectId",
   validate(upsertBillingEntrySchema),
