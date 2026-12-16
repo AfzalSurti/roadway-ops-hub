@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { FileSpreadsheet, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
-import type { BillingContract, BillingHead, ProjectBillingEntry } from "@/lib/domain";
+import { parseBillSetup, type AlreadyBilled } from "@/lib/bill-setup-import";
+import type { BillingContract, BillingContractPayload, BillingHead, ProjectBillingEntry } from "@/lib/domain";
 import { BILL_HEADS, formatRupees, itemAmount } from "@/lib/detailed-bill";
 
 /** Numbers stay as text while typing, so "0." and an empty box don't jump around. */
@@ -44,15 +45,15 @@ const text = (value: number) => (value ? String(value) : "");
 const amountOf = (row: ItemRow) => itemAmount(Number(row.rate) || 0, Number(row.contractQty) || 0);
 const totalOf = (rows: ItemRow[]) => rows.reduce((sum, row) => sum + amountOf(row), 0);
 
-function formFrom(contract: BillingContract): SetupForm {
+function formFrom(contract: BillingContractPayload): SetupForm {
   return {
     type: contract.type,
     gstMode: contract.gstMode,
     percentage: text(contract.percentage),
     openingAmount: text(contract.openingAmount),
     tdsPercent: text(contract.tdsPercent),
-    items: contract.items.map((item) => ({
-      key: item.id,
+    items: contract.items.map((item, index) => ({
+      key: item.id ?? `new-${Date.now()}-excel-${index}`,
       id: item.id,
       head: item.head,
       description: item.description,
@@ -81,6 +82,22 @@ export function BillSetupDialog({
   const queryClient = useQueryClient();
   const [form, setForm] = useState<SetupForm>(emptyForm);
   const patchForm = (patch: Partial<SetupForm>) => setForm((prev) => ({ ...prev, ...patch }));
+
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [alreadyBilled, setAlreadyBilled] = useState<AlreadyBilled>("included");
+
+  /** Only fills the boxes; nothing is saved until Save Setup. */
+  const fillFromExcel = async (file: File) => {
+    try {
+      const setup = parseBillSetup(await file.arrayBuffer(), alreadyBilled);
+      setForm(formFrom(setup));
+      toast.success(
+        `${setup.type === "HEAD_WISE" ? `${setup.items.length} rows filled` : "Filled"} from ${file.name}. Check them, then press Save Setup.`
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not read this file");
+    }
+  };
 
   useEffect(() => {
     if (open) setForm(contract ? formFrom(contract) : emptyForm);
@@ -151,6 +168,39 @@ export function BillSetupDialog({
             {hasBills ? " Bills are already made, so what they were worked out from is locked." : ""}
           </DialogDescription>
         </DialogHeader>
+
+        {hasBills ? null : (
+          <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border/40 p-3">
+            <label className="text-xs text-muted-foreground space-y-1">
+              <span>Was the bill in this Excel already sent?</span>
+              <select
+                className={inputClass}
+                value={alreadyBilled}
+                onChange={(e) => setAlreadyBilled(e.target.value as AlreadyBilled)}
+              >
+                <option value="included">Yes — I will make the next bill here</option>
+                <option value="before">No — I will make this same bill here</option>
+              </select>
+            </label>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".xlsx,.xls"
+              aria-label="RA bill Excel file"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                // Cleared so that the same file can be chosen again.
+                e.target.value = "";
+                if (file) void fillFromExcel(file);
+              }}
+            />
+            <Button type="button" variant="outline" className="gap-1.5" onClick={() => fileRef.current?.click()}>
+              <FileSpreadsheet className="h-4 w-4" /> Fill from Excel
+            </Button>
+            <p className="text-xs text-muted-foreground">Replaces what is below. Nothing is saved until you press Save Setup.</p>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className="text-xs text-muted-foreground space-y-1">
