@@ -694,7 +694,7 @@ export default function AdminFinancial() {
     <PageWrapper>
       <div className="page-header">
         <h1 className="page-title">Financial</h1>
-        <p className="page-subtitle">Plan project financial items, create RA bills, and track received payments</p>
+        <p className="page-subtitle">Plan excess items, bill professional staff, and track received payments</p>
       </div>
 
       {/* Project selector */}
@@ -741,21 +741,6 @@ export default function AdminFinancial() {
                   >
                     <Download className="h-4 w-4" />
                     Download All Project Status
-                  </button>
-                  <button
-                    onClick={() => openPlanning("NORMAL")}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 text-sm font-medium hover:bg-primary/20"
-                  >
-                    <Save className="h-4 w-4" />
-                    Tender Item
-                  </button>
-                  <button
-                    onClick={() => openCreateBill("NORMAL")}
-                    disabled={!detail.plan || itemsByType.NORMAL.length === 0}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20 text-sm font-medium hover:bg-primary/20 disabled:opacity-50"
-                  >
-                    <Plus className="h-4 w-4" />
-                    Create RA Bill
                   </button>
                   {raBills.length > 0 && (
                     <>
@@ -824,7 +809,7 @@ export default function AdminFinancial() {
             </div>
 
             {!detail.plan || raBills.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No RA bills created yet. Click "Create RA Bill" to begin.</p>
+              <p className="text-sm text-muted-foreground">No bills created yet.</p>
             ) : (
               <div className="space-y-6">
                 <BillGroupSection
@@ -850,16 +835,14 @@ export default function AdminFinancial() {
           </div>
 
           {/* Professional Staff (person-month) billing — parallel to the item-based RA bills above */}
-          {detail.plan ? (
-            <ProfessionalStaffSection
-              projectId={activeProjectId}
-              plan={detail.plan}
-              showAddProfession={showAddProfession}
-              onCloseAddProfession={() => setShowAddProfession(false)}
-              showCreateBill={showCreateProfessionalBill}
-              onCloseCreateBill={() => setShowCreateProfessionalBill(false)}
-            />
-          ) : null}
+          <ProfessionalStaffSection
+            projectId={activeProjectId}
+            plan={detail.plan}
+            showAddProfession={showAddProfession}
+            onCloseAddProfession={() => setShowAddProfession(false)}
+            showCreateBill={showCreateProfessionalBill}
+            onCloseCreateBill={() => setShowCreateProfessionalBill(false)}
+          />
 
           {/* Tender Item Modal */}
           {showPlanning && (

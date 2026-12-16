@@ -182,7 +182,8 @@ export function ProfessionalStaffSection({
   onCloseCreateBill
 }: {
   projectId: string;
-  plan: FinancialPlan;
+  /** null until the project has its first profession or excess item. */
+  plan: FinancialPlan | null;
   showAddProfession: boolean;
   onCloseAddProfession: () => void;
   showCreateBill: boolean;
@@ -205,10 +206,10 @@ export function ProfessionalStaffSection({
   const categories = professionOptions?.categories ?? [];
   const positionsByCategory = professionOptions?.positionsByCategory ?? {};
 
-  const professions = plan.professions ?? [];
+  const professions = plan?.professions ?? [];
   const professionalBills = useMemo(
-    () => [...(plan.professionalBills ?? [])].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()),
-    [plan.professionalBills]
+    () => [...(plan?.professionalBills ?? [])].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()),
+    [plan?.professionalBills]
   );
   const latestBill = professionalBills[professionalBills.length - 1];
 

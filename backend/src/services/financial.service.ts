@@ -473,10 +473,9 @@ export const financialService = {
       deductionPct?: number;
     }>;
   }) {
-    const plan = await financialRepository.findPlanByProjectId(projectId);
-    if (!plan) {
-      throw badRequest("Create financial item planning first");
-    }
+    // The first profession also starts the project's plan, which holds no tender items.
+    const plan =
+      (await financialRepository.findPlanByProjectId(projectId)) ?? (await this.upsertPlan(projectId, { items: [] }));
     const startingSortOrder = await financialRepository.nextProfessionSortOrder(plan.id);
     return financialRepository.addProfessions({
       planId: plan.id,
