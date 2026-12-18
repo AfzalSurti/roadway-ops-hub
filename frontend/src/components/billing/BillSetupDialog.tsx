@@ -23,6 +23,9 @@ type ItemRow = {
 
 type SetupForm = {
   type: BillingContract["type"];
+  typeName: string;
+  /** "Other" chosen: the user names the bill type. */
+  isOther: boolean;
   gstMode: BillingContract["gstMode"];
   percentage: string;
   openingAmount: string;
@@ -32,6 +35,8 @@ type SetupForm = {
 
 const emptyForm: SetupForm = {
   type: "HEAD_WISE",
+  typeName: "",
+  isOther: false,
   gstMode: "CGST_SGST",
   percentage: "",
   openingAmount: "",
@@ -48,6 +53,8 @@ const totalOf = (rows: ItemRow[]) => rows.reduce((sum, row) => sum + amountOf(ro
 function formFrom(contract: BillingContractPayload): SetupForm {
   return {
     type: contract.type,
+    typeName: contract.typeName ?? "",
+    isOther: Boolean(contract.typeName),
     gstMode: contract.gstMode,
     percentage: text(contract.percentage),
     openingAmount: text(contract.openingAmount),
@@ -110,9 +117,11 @@ export function BillSetupDialog({
   const isPercentage = form.type === "PERCENTAGE";
 
   const saveMutation = useMutation({
-    mutationFn: () =>
-      api.saveBillingContract(projectId, {
+    mutationFn: () => {
+      if (form.isOther && !form.typeName.trim()) throw new Error("Type a name for the new bill type");
+      return api.saveBillingContract(projectId, {
         type: form.type,
+        typeName: form.isOther ? form.typeName.trim() : "",
         gstMode: form.gstMode,
         percentage: isPercentage ? Number(form.percentage) || 0 : 0,
         openingAmount: isPercentage ? Number(form.openingAmount) || 0 : 0,
@@ -129,7 +138,8 @@ export function BillSetupDialog({
               contractQty: Number(row.contractQty) || 0,
               openingQty: Number(row.openingQty) || 0
             }))
-      }),
+      });
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["billing-contract", projectId] });
       toast.success("Bill setup saved");
@@ -207,21 +217,56 @@ export function BillSetupDialog({
             <span>Bill type</span>
             <select
               className={inputClass}
-              value={form.type}
-              disabled={hasBills}
-              onChange={(e) =>
+              value={form.isOther ? "OTHER" : form.type}
+              onChange={(e) => {
+                const value = e.target.value;
+                if (value === "OTHER") return patchForm({ isOther: true });
+                if (value === form.type) return patchForm({ isOther: false });
                 // Starts with the usual tax lines of each kind of bill; both stay editable.
                 patchForm(
-                  e.target.value === "PERCENTAGE"
-                    ? { type: "PERCENTAGE", gstMode: "IGST", tdsPercent: "" }
-                    : { type: "HEAD_WISE", gstMode: "CGST_SGST", tdsPercent: "10" }
-                )
-              }
+                  value === "PERCENTAGE"
+                    ? { isOther: false, type: "PERCENTAGE", gstMode: "IGST", tdsPercent: "" }
+                    : { isOther: false, type: "HEAD_WISE", gstMode: "CGST_SGST", tdsPercent: "10" }
+                );
+              }}
             >
-              <option value="HEAD_WISE">Staff and other heads (like RA-02)</option>
-              <option value="PERCENTAGE">% of contractor's bill (like RA-01)</option>
+              {/* Once bills are made, the way they are worked out can't change — only the name. */}
+              <option value="HEAD_WISE" disabled={hasBills && form.type !== "HEAD_WISE"}>
+                Staff and other heads (like RA-02)
+              </option>
+              <option value="PERCENTAGE" disabled={hasBills && form.type !== "PERCENTAGE"}>
+                % of contractor's bill (like RA-01)
+              </option>
+              <option value="OTHER">{form.isOther && form.typeName.trim() ? form.typeName : "Other (new type)"}</option>
             </select>
           </label>
+          {form.isOther ? (
+            <>
+              <label className="text-xs text-muted-foreground space-y-1">
+                <span>Name of the new bill type</span>
+                <input
+                  className={inputClass}
+                  placeholder="e.g. Lump Sum Bill"
+                  maxLength={100}
+                  value={form.typeName}
+                  onChange={(e) => patchForm({ typeName: e.target.value })}
+                />
+              </label>
+              <label className="text-xs text-muted-foreground space-y-1">
+                <span>Worked out as</span>
+                <select
+                  className={inputClass}
+                  value={form.type}
+                  disabled={hasBills}
+                  title={hasBills ? "Bills are already made this way" : undefined}
+                  onChange={(e) => patchForm({ type: e.target.value as SetupForm["type"] })}
+                >
+                  <option value="HEAD_WISE">Staff and other heads, rate x quantity</option>
+                  <option value="PERCENTAGE">% of contractor's bill</option>
+                </select>
+              </label>
+            </>
+          ) : null}
           <label className="text-xs text-muted-foreground space-y-1">
             <span>GST</span>
             <select

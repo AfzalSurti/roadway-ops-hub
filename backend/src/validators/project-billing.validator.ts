@@ -45,6 +45,7 @@ const billHead = z.enum([
 
 export const billingContractSchema = z.object({
   type: z.enum(["HEAD_WISE", "PERCENTAGE"]),
+  typeName: z.string().trim().max(100).optional(),
   gstMode: z.enum(["CGST_SGST", "IGST"]),
   percentage: z.number().min(0).max(100),
   openingAmount: amount,

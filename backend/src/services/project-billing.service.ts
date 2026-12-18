@@ -80,8 +80,18 @@ export const projectBillingService = {
   async bulkImport(projectId: string, rows: BillingEntryFields[]) {
     const created: Array<{ row: number; id: string }> = [];
     const errors: Array<{ row: number; message: string }> = [];
+    // Importing the same register again must not add its bills twice.
+    const billNumbers = new Set(
+      (await projectBillingRepository.listByProject(projectId)).map((e: { raBillNo: string }) => e.raBillNo.trim().toLowerCase()).filter(Boolean)
+    );
 
     for (let index = 0; index < rows.length; index += 1) {
+      const raBillNo = rows[index].raBillNo?.trim() ?? "";
+      if (raBillNo && billNumbers.has(raBillNo.toLowerCase())) {
+        errors.push({ row: index + 1, message: `${raBillNo} is already in the system, so it was skipped` });
+        continue;
+      }
+      if (raBillNo) billNumbers.add(raBillNo.toLowerCase());
       try {
         const entry = await this.create(projectId, rows[index]);
         created.push({ row: index + 1, id: entry.id });

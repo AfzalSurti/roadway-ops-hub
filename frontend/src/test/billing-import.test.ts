@@ -42,3 +42,26 @@ describe("importing the billing register", () => {
     expect(readBillingImportFile(file([["Name", "Phone"], ["a", 1]])).errors[0].message).toMatch(/No heading row/);
   });
 });
+
+describe("the Adilabad register", () => {
+  it("reads dates with dots, months stored as dates, and stops at TOTAL", () => {
+    const { rows, errors } = readBillingImportFile(
+      register([
+        ["25.11.2025", "RA-01", "GS25260395", "June to Sep-25", 4597008, 4378103, _, _, 437810, _, 87562, _, 4640790],
+        ["31.03.2026", "RA-04", "GS25260656", 46054, 1243121, 1243121, _, _, 124312.1, _, 24862.42, _, 1093947, _, 223762]
+      ]).slice(0) as ArrayBuffer
+    );
+    expect(errors).toEqual([]);
+    expect(rows.map((r) => [r.form.date, r.form.raBillNo, r.form.month])).toEqual([
+      ["2025-11-25", "RA-01", "June to Sep-25"],
+      ["2026-03-31", "RA-04", "Feb-26"]
+    ]);
+  });
+
+  it("ignores the lines under TOTAL", () => {
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([headings, ["02.06.2026", "RA-06", _, _, 1301396], ["TOTAL"], [_, _, _, _, _, _, _, _, _, _, _, _, 1043239.12, 0.12]]), "S");
+    const { rows } = readBillingImportFile(XLSX.write(workbook, { type: "array", bookType: "xlsx" }));
+    expect(rows.map((r) => r.form.raBillNo)).toEqual(["RA-06"]);
+  });
+});

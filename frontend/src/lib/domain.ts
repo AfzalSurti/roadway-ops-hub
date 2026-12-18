@@ -685,6 +685,8 @@ export type BillingItem = {
 /** How a project's RA bills are worked out: heads of rate x quantity, or a % of the contractor's cost. */
 export type BillingContract = {
   type: "HEAD_WISE" | "PERCENTAGE";
+  /** The user's own name for the bill type; blank = the standard name. */
+  typeName?: string;
   gstMode: "CGST_SGST" | "IGST";
   percentage: number;
   openingAmount: number;

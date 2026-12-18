@@ -80,6 +80,15 @@ function cellNumberString(value: unknown): string {
   return Number.isFinite(num) ? String(num) : "";
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A month typed as text stays as it is; a month stored as an Excel date becomes "Feb-26". */
+function monthText(value: unknown) {
+  if (typeof value !== "number" || value < 20000 || value > 80000) return cellString(value);
+  const date = new Date(Date.UTC(1899, 11, 30) + Math.round(value) * 86400000);
+  return `${MONTHS[date.getUTCMonth()]}-${String(date.getUTCFullYear()).slice(2)}`;
+}
+
 function isRowEmpty(values: unknown[]) {
   return values.every((value) => cellString(value) === "");
 }
@@ -95,7 +104,7 @@ function parseBillingDateCell(value: unknown): { date: string; error?: string } 
     return { date: `${y}-${m}-${d}` };
   }
   const text = cellString(value);
-  const dmy = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  const dmy = text.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
   if (dmy) {
     return { date: `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}` };
   }
@@ -205,7 +214,8 @@ export function readBillingImportFile(file: ArrayBuffer): {
       raw[field] = values[colIndex];
     });
     // The register's TOTAL line, and lines with nothing in the bill columns, are not bills.
-    if (values.some((value) => /^total$/i.test(cellString(value)))) continue;
+    // Nothing below the TOTAL line is a bill (notes, differences, GST received...).
+    if (values.some((value) => /^total$/i.test(cellString(value)))) break;
     if ([...columnMap.values()].every((field) => !cellString(raw[field]) || cellString(raw[field]) === "0")) continue;
 
     const dateResult = parseBillingDateCell(raw.date);
@@ -219,7 +229,7 @@ export function readBillingImportFile(file: ArrayBuffer): {
       date: dateResult.date,
       raBillNo: cellString(raw.raBillNo),
       billNo: cellString(raw.billNo),
-      month: cellString(raw.month),
+      month: monthText(raw.month),
       basicAmountClaimed: cellNumberString(raw.basicAmountClaimed),
       basicAmountPassed: cellNumberString(raw.basicAmountPassed),
       tds: cellNumberString(raw.tds),

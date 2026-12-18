@@ -1207,6 +1207,8 @@ model ProjectBillingContract {
   id            String               @id @default(cuid())
   projectId     String               @unique
   type          BillingContractType
+  /// The user's own name for the bill type ("Other"); blank = the standard name of `type`.
+  typeName      String               @default("")
   gstMode       BillingGstMode       @default(CGST_SGST)
   /// PERCENTAGE only: e.g. 0.414
   percentage    Float                @default(0)
