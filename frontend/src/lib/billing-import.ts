@@ -75,7 +75,8 @@ function cellString(value: unknown) {
 
 function cellNumberString(value: unknown): string {
   if (value === null || value === undefined || value === "") return "";
-  const num = Number(value);
+  // "45,97,008" (Indian commas) is common in typed registers.
+  const num = typeof value === "number" ? value : Number(String(value).replace(/,/g, "").trim());
   return Number.isFinite(num) ? String(num) : "";
 }
 
@@ -175,17 +176,26 @@ export function readBillingImportFile(file: ArrayBuffer): {
     return { rows: [], errors: [{ excelRow: 0, message: "Excel sheet is empty" }] };
   }
 
-  const headerRow = matrix[0] ?? [];
-  const columnMap = new Map<number, FieldKey>();
-  headerRow.forEach((header, index) => {
-    const key = HEADER_ALIASES[normalizeHeader(header)];
-    if (key) columnMap.set(index, key);
-  });
+  // Registers often have a title block (Work Order, Project No. ...) above the headings,
+  // so the heading row is the first one that names at least three known columns.
+  const mapColumns = (row: unknown[]) => {
+    const map = new Map<number, FieldKey>();
+    row.forEach((header, index) => {
+      const key = HEADER_ALIASES[normalizeHeader(header)];
+      if (key) map.set(index, key);
+    });
+    return map;
+  };
+  const headerIndex = matrix.findIndex((row) => mapColumns(row ?? []).size >= 3);
+  if (headerIndex < 0) {
+    return { rows: [], errors: [{ excelRow: 0, message: `No heading row found — it needs columns like ${BILLING_IMPORT_HEADERS.slice(0, 5).join(", ")}` }] };
+  }
+  const columnMap = mapColumns(matrix[headerIndex]);
 
   const rows: ParsedBillingImportRow[] = [];
   const errors: BillingImportParseIssue[] = [];
 
-  for (let i = 1; i < matrix.length; i += 1) {
+  for (let i = headerIndex + 1; i < matrix.length; i += 1) {
     const excelRow = i + 1;
     const values = matrix[i] ?? [];
     if (isRowEmpty(values)) continue;
@@ -194,6 +204,9 @@ export function readBillingImportFile(file: ArrayBuffer): {
     columnMap.forEach((field, colIndex) => {
       raw[field] = values[colIndex];
     });
+    // The register's TOTAL line, and lines with nothing in the bill columns, are not bills.
+    if (values.some((value) => /^total$/i.test(cellString(value)))) continue;
+    if ([...columnMap.values()].every((field) => !cellString(raw[field]) || cellString(raw[field]) === "0")) continue;
 
     const dateResult = parseBillingDateCell(raw.date);
     if (dateResult.error) {

@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
-import { ChevronDown, ChevronRight, Download, Pencil } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, FileSpreadsheet, Pencil } from "lucide-react";
+import { toast } from "sonner";
 import { BillTotalRow, BillTotals } from "@/components/billing/BillTotals";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -63,6 +64,16 @@ export function BillSummaryDialog({
     : isSettled
       ? "The client has already passed or paid this bill"
       : undefined;
+
+  const downloadExcel = async () => {
+    try {
+      // Loaded only when needed: the Excel library is large and most visits never use it.
+      const { downloadDetailedBillExcel } = await import("@/lib/detailed-bill-excel");
+      downloadDetailedBillExcel({ entry, contract, previous, project });
+    } catch {
+      toast.error("Could not make the Excel file. Refresh the page and try again.");
+    }
+  };
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -171,6 +182,9 @@ export function BillSummaryDialog({
           {lockedReason ? <p className="text-xs text-muted-foreground mr-auto">{lockedReason}.</p> : null}
           <Button variant="outline" className="gap-1.5" disabled={Boolean(lockedReason)} onClick={onEdit}>
             <Pencil className="h-4 w-4" /> Edit Bill
+          </Button>
+          <Button variant="outline" className="gap-1.5" onClick={() => void downloadExcel()}>
+            <FileSpreadsheet className="h-4 w-4" /> Download Excel
           </Button>
           <Button className="gap-1.5" onClick={() => downloadDetailedBillPdf({ entry, contract, previous, project })}>
             <Download className="h-4 w-4" /> Download PDF
