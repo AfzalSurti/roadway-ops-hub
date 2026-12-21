@@ -11,9 +11,12 @@ import {
   buildBillSummary,
   buildPercentageSummary,
   earlierBills,
+  ESCALATION_OPTIONS,
+  escalationRows,
   formatQty,
   formatRupees,
-  itemAmount
+  itemAmount,
+  nextBillDefaults
 } from "@/lib/detailed-bill";
 
 const inputClass = "w-full px-3 py-2 rounded-xl bg-secondary/50 border border-border/50 text-sm";
@@ -43,9 +46,12 @@ export function DetailedBillDialog({
   editing: ProjectBillingEntry | null;
   onSaved: () => Promise<unknown>;
 }) {
+  const previous = earlierBills(entries, editing);
   const [header, setHeader] = useState(emptyHeader);
   const [contractorCost, setContractorCost] = useState("");
   const [qtyByItem, setQtyByItem] = useState<Record<string, string>>({});
+  const [gstMode, setGstMode] = useState(contract.gstMode);
+  const [escalation, setEscalation] = useState({ percent: "0", previous: "", note: "" });
 
   useEffect(() => {
     if (!open) return;
@@ -56,9 +62,17 @@ export function DetailedBillDialog({
     );
     setContractorCost(editing?.contractorCost ? String(editing.contractorCost) : "");
     setQtyByItem(Object.fromEntries((editing?.lines ?? []).map((l) => [l.itemId, String(l.qty)])));
+    const start = editing ?? nextBillDefaults(contract, previous);
+    setGstMode(start.gstMode ?? contract.gstMode);
+    setEscalation({
+      percent: String(start.escalationPercent),
+      previous: start.escalationPrevious ? String(start.escalationPrevious) : "",
+      note: start.escalationNote
+    });
+    // Only when the dialog opens — a background refetch must not wipe what is being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editing]);
 
-  const previous = earlierBills(entries, editing);
   const isPercentage = contract.type === "PERCENTAGE";
   const lines = contract.items.flatMap((item) => {
     const qty = Number(qtyByItem[item.id]) || 0;
@@ -66,7 +80,15 @@ export function DetailedBillDialog({
   });
   const summary = buildBillSummary(contract, previous, lines);
   const percentage = buildPercentageSummary(contract, previous, Number(contractorCost) || 0);
-  const basic = isPercentage ? Math.max(0, percentage.current) : summary.total.current;
+  const billEscalation = {
+    escalationPercent: isPercentage ? 0 : Number(escalation.percent),
+    escalationPrevious: isPercentage ? 0 : Number(escalation.previous) || 0,
+    escalationNote: isPercentage ? "" : escalation.note.trim()
+  };
+  const extra = escalationRows(summary.total, billEscalation);
+  const basic = isPercentage
+    ? Math.max(0, percentage.current)
+    : (extra?.grandTotal.amount.current ?? summary.total.current);
   const overBilled = summary.heads.some((h) => h.groups.some((g) => g.items.some((i) => i.qty.balance < 0)));
 
   const saveMutation = useMutation({
@@ -75,6 +97,8 @@ export function DetailedBillDialog({
         ...header,
         date: header.date || null,
         contractorCost: isPercentage ? Number(contractorCost) || 0 : 0,
+        gstMode,
+        ...billEscalation,
         lines: isPercentage ? [] : lines.map(({ itemId, qty }) => ({ itemId, qty }))
       };
       return editing ? api.updateDetailedBill(editing.id, payload) : api.createDetailedBill(projectId, payload);
@@ -183,7 +207,90 @@ export function DetailedBillDialog({
           ))
         )}
 
-        <BillTotals contract={contract} basic={basic} />
+        {isPercentage ? null : (
+          <section className="rounded-xl border border-border/40 p-3 space-y-3">
+            <h3 className="text-sm font-semibold">Escalation as per contract</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="text-xs text-muted-foreground space-y-1">
+                <span>Escalation on this invoice's total cost</span>
+                <select
+                  className={inputClass}
+                  value={escalation.percent}
+                  onChange={(e) => setEscalation((prev) => ({ ...prev, percent: e.target.value }))}
+                >
+                  <option value="0">No escalation</option>
+                  {ESCALATION_OPTIONS.map((percent) => (
+                    <option key={percent} value={percent}>
+                      {percent}%
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs text-muted-foreground space-y-1">
+                <span>Escalation till last invoice (Rs)</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder="0"
+                  className={inputClass}
+                  value={escalation.previous}
+                  onChange={(e) => setEscalation((prev) => ({ ...prev, previous: e.target.value }))}
+                />
+              </label>
+            </div>
+            <label className="block text-xs text-muted-foreground space-y-1">
+              <span>Description printed on the bill (blank = "Escalation @ % as per contract")</span>
+              <textarea
+                rows={2}
+                maxLength={500}
+                className={inputClass}
+                value={escalation.note}
+                onChange={(e) => setEscalation((prev) => ({ ...prev, note: e.target.value }))}
+              />
+            </label>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm min-w-[560px]">
+                <thead>
+                  <tr className="text-xs text-muted-foreground">
+                    <th />
+                    <th className="p-2 text-right font-medium">Till last invoice</th>
+                    <th className="p-2 text-right font-medium">This invoice</th>
+                    <th className="p-2 text-right font-medium">Cumulative</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    { label: "Total Cost", amount: summary.total },
+                    ...(extra ? [{ ...extra.escalation, label: "Escalation" }, extra.grandTotal] : [])
+                  ].map(({ label, amount }) => (
+                    <tr key={label} className="border-t border-border/20">
+                      <td className="p-2">{label}</td>
+                      {[amount.previous, amount.current, amount.cumulative].map((value, i) => (
+                        <td key={i} className="p-2 text-right tabular-nums">
+                          {formatRupees(value ?? 0)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        <label className="block text-xs text-muted-foreground space-y-1 sm:ml-auto sm:w-96">
+          <span>GST on this bill</span>
+          <select
+            className={inputClass}
+            value={gstMode}
+            onChange={(e) => setGstMode(e.target.value as BillingContract["gstMode"])}
+          >
+            <option value="CGST_SGST">CGST @ 9% + SGST @ 9% (within state)</option>
+            <option value="IGST">IGST @ 18% (out of state)</option>
+          </select>
+        </label>
+        <BillTotals contract={contract} basic={basic} gstMode={gstMode} />
 
         <DialogFooter className="items-center gap-2">
           {overBilled ? (

@@ -4,6 +4,7 @@ import {
   billTotals,
   buildBillSummary,
   buildPercentageSummary,
+  escalationRows,
   gstLines,
   type BillFigures,
   type BillSummaryHead
@@ -219,6 +220,7 @@ function writeBillFoot(sheet: BillSheet, last: number, project?: FinancialProjec
 function writeTaxes(
   sheet: BillSheet,
   contract: BillingContract,
+  gstMode: BillingContract["gstMode"],
   basicRow: number,
   columns: Array<[number, number]>,
   last: number,
@@ -229,15 +231,15 @@ function writeTaxes(
     for (const [c, value, formula] of cells) sheet.put(c, value, { bold, format: moneyFormat(value) }, formula);
     return ++sheet.row;
   };
-  const totals = columns.map(([c, basic]) => ({ c, letter: col(c), ...billTotals(contract, basic) }));
+  const totals = columns.map(([c, basic]) => ({ c, letter: col(c), ...billTotals(contract, basic, gstMode) }));
   const firstTax = sheet.row + 1;
-  gstLines(contract.gstMode, 0).forEach(({ label }, i) =>
+  gstLines(gstMode, 0).forEach(({ label }, i) =>
     row(
       `Add: ${label}`,
       totals.map((t) => [
         t.c,
-        gstLines(contract.gstMode, t.gst)[i].amount,
-        contract.gstMode === "IGST" ? `ROUND(${t.letter}${basicRow}*18%,2)` : `ROUND(${t.letter}${basicRow}*9%,0)`
+        gstLines(gstMode, t.gst)[i].amount,
+        gstMode === "IGST" ? `ROUND(${t.letter}${basicRow}*18%,2)` : `ROUND(${t.letter}${basicRow}*9%,0)`
       ])
     )
   );
@@ -277,7 +279,7 @@ function percentageWorkbook(params: BillExcelParams) {
     sheet.put(2, value, { bold, format: moneyFormat(value) }, formula);
     sheet.row++;
   });
-  writeTaxes(sheet, contract, sheet.row, [[2, entry.basicAmountClaimed]], 2, 2);
+  writeTaxes(sheet, contract, entry.gstMode ?? contract.gstMode, sheet.row, [[2, entry.basicAmountClaimed]], 2, 2);
   writeBillFoot(sheet, 2, project);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, sheet.finish(), "Bill");
@@ -343,7 +345,41 @@ export function buildDetailedBillWorkbook(params: BillExcelParams) {
   columns.forEach((key, i) => summary.put(i + 2, total[key], TOTAL, headRows.map((r) => `${col(i + 2)}${r}`).join("+")));
   summary.row++;
   const totalRow = summary.row;
-  writeTaxes(summary, contract, totalRow, [[3, total.previous], [4, total.current], [5, total.cumulative]], 5, 4);
+
+  const extra = escalationRows(total, entry);
+  if (extra) {
+    const { escalation, grandTotal } = extra;
+    const at = totalRow + 1;
+    // Till last invoice is typed in; the rest stay formulas, so changing either in Excel updates the bill.
+    const formulas = { previous: undefined, current: `ROUND(E${totalRow}*${entry.escalationPercent}%,2)`, cumulative: `D${at}+E${at}` };
+    summary.put(0, "");
+    summary.put(1, escalation.label);
+    summary.height(Math.ceil((escalation.label.length * 1.1) / 52));
+    summary.put(2, "");
+    (["previous", "current", "cumulative"] as const).forEach((key, i) => {
+      const value = escalation.amount[key] ?? 0;
+      summary.put(i + 3, value, { format: moneyFormat(value) }, formulas[key]);
+    });
+    summary.row++;
+    summary.put(0, "", TOTAL);
+    summary.put(1, grandTotal.label, { ...TOTAL, align: "left" });
+    columns.forEach((key, i) => {
+      const value = grandTotal.amount[key] ?? 0;
+      const c = col(i + 2);
+      summary.put(i + 2, value, { ...TOTAL, format: moneyFormat(value) }, key === "contract" ? `${c}${totalRow}` : `${c}${totalRow}+${c}${at}`);
+    });
+    summary.row++;
+  }
+  const claim = { ...total, ...extra?.grandTotal.amount };
+  writeTaxes(
+    summary,
+    contract,
+    entry.gstMode ?? contract.gstMode,
+    summary.row,
+    [[3, claim.previous], [4, claim.current], [5, claim.cumulative]],
+    5,
+    4
+  );
   writeBillFoot(summary, 5, project);
 
   const workbook = XLSX.utils.book_new();

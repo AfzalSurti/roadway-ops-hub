@@ -9,6 +9,7 @@ import {
   buildBillSummary,
   buildPercentageSummary,
   earlierBills,
+  escalationRows,
   formatQty,
   formatRupees,
   type BillFigures
@@ -23,12 +24,12 @@ const COLUMNS: Array<[keyof BillFigures, string]> = [
   ["balance", "Balance"]
 ];
 
-function AmountCells({ figures }: { figures: BillFigures }) {
+function AmountCells({ figures }: { figures: Partial<BillFigures> }) {
   return (
     <>
       {COLUMNS.map(([key]) => (
         <td key={key} className="p-2.5 text-right tabular-nums">
-          {formatRupees(figures[key])}
+          {figures[key] === undefined ? "" : formatRupees(figures[key])}
         </td>
       ))}
     </>
@@ -53,6 +54,7 @@ export function BillSummaryDialog({
 }) {
   const previous = earlierBills(entries, entry);
   const { heads, total } = buildBillSummary(contract, previous, entry.lines);
+  const escalation = escalationRows(total, entry);
   const percentage = buildPercentageSummary(contract, previous, entry.contractorCost);
   // Remuneration starts open, so Key and Sub-Professional staff are seen straight away.
   const [openHeads, setOpenHeads] = useState<string[]>(["I"]);
@@ -165,6 +167,20 @@ export function BillSummaryDialog({
                   <td className="p-2.5">Total Cost (without GST)</td>
                   <AmountCells figures={total} />
                 </tr>
+                {escalation ? (
+                  <>
+                    <tr className="border-t border-border/30">
+                      <td />
+                      <td className="p-2.5">{escalation.escalation.label}</td>
+                      <AmountCells figures={escalation.escalation.amount} />
+                    </tr>
+                    <tr className="border-t border-border/30 bg-secondary/30 font-semibold">
+                      <td />
+                      <td className="p-2.5">{escalation.grandTotal.label}</td>
+                      <AmountCells figures={escalation.grandTotal.amount} />
+                    </tr>
+                  </>
+                ) : null}
               </tfoot>
             </table>
           </div>
@@ -176,7 +192,7 @@ export function BillSummaryDialog({
           </div>
         )}
 
-        <BillTotals contract={contract} basic={entry.basicAmountClaimed} />
+        <BillTotals contract={contract} basic={entry.basicAmountClaimed} gstMode={entry.gstMode ?? contract.gstMode} />
 
         <DialogFooter className="items-center gap-2">
           {lockedReason ? <p className="text-xs text-muted-foreground mr-auto">{lockedReason}.</p> : null}

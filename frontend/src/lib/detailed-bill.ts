@@ -40,6 +40,7 @@ const clean = (value: number) => Number(value.toFixed(4));
 export const round2 = (value: number) => Math.round(clean(value * 100)) / 100;
 export const itemAmount = (rate: number, qty: number) => Math.round(clean(rate * qty));
 export const percentageAmount = (cost: number, percentage: number) => round2((cost * percentage) / 100);
+export const escalationAmount = (totalCost: number, percent: number) => round2((totalCost * percent) / 100);
 export function gstOn(basic: number, mode: BillingContract["gstMode"]) {
   const gst = mode === "IGST" ? round2(basic * 0.18) : Math.round(clean(basic * 0.09)) * 2;
   return { gst, total: Math.round(clean(basic + gst)) };
@@ -101,6 +102,49 @@ export function buildBillSummary(contract: BillingContract, previous: ProjectBil
   return { heads, total: sum(heads) };
 }
 
+export const ESCALATION_OPTIONS = [5, 10, 15, 20, 25, 30];
+
+export type Escalation = Pick<ProjectBillingEntry, "escalationPercent" | "escalationPrevious" | "escalationNote">;
+type SummaryRow = { label: string; amount: Partial<BillFigures> };
+
+/**
+ * The rows under a head-wise bill's total cost: escalation, then the grand total that GST is charged on.
+ * null when the bill has no escalation, so it looks as it always did.
+ */
+export function escalationRows(total: BillFigures, bill: Escalation): { escalation: SummaryRow; grandTotal: SummaryRow } | null {
+  const { escalationPercent, escalationPrevious, escalationNote } = bill;
+  if (!escalationPercent && !escalationPrevious) return null;
+  const now = escalationAmount(total.current, escalationPercent);
+  const cumulative = round2(escalationPrevious + now);
+  return {
+    escalation: {
+      label: `Add: ${escalationNote || `Escalation${escalationPercent ? ` @ ${escalationPercent}%` : ""} as per contract`}`,
+      amount: { previous: escalationPrevious, current: now, cumulative }
+    },
+    grandTotal: {
+      label: "Grand Total",
+      amount: {
+        contract: total.contract,
+        previous: round2(total.previous + escalationPrevious),
+        current: round2(total.current + now),
+        cumulative: round2(total.cumulative + cumulative)
+      }
+    }
+  };
+}
+
+/** What a new bill starts with, from the bill before it: the same GST and escalation, and all escalation billed so far. */
+export function nextBillDefaults(contract: BillingContract, previous: ProjectBillingEntry[]) {
+  const last = previous[previous.length - 1];
+  const lastCost = (last?.lines ?? []).reduce((s, l) => s + l.amount, 0);
+  return {
+    gstMode: last?.gstMode ?? contract.gstMode,
+    escalationPercent: last?.escalationPercent ?? 0,
+    escalationPrevious: last ? round2(last.escalationPrevious + escalationAmount(lastCost, last.escalationPercent)) : 0,
+    escalationNote: last?.escalationNote ?? ""
+  };
+}
+
 /** A percentage bill: the fee on the contractor's total cost, less what was billed before. */
 export function buildPercentageSummary(contract: BillingContract, previous: ProjectBillingEntry[], contractorCost: number) {
   const fee = percentageAmount(contractorCost, contract.percentage);
@@ -109,8 +153,8 @@ export function buildPercentageSummary(contract: BillingContract, previous: Proj
 }
 
 /** GST, total and TDS under a claim, as printed at the foot of the bill. */
-export function billTotals(contract: BillingContract, basic: number) {
-  const { gst, total } = gstOn(basic, contract.gstMode);
+export function billTotals(contract: BillingContract, basic: number, gstMode: BillingContract["gstMode"]) {
+  const { gst, total } = gstOn(basic, gstMode);
   const tds = tdsOn(basic, contract.tdsPercent);
   return { basic, gst, total, tds, net: round2(total - tds) };
 }

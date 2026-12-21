@@ -1,7 +1,7 @@
 import { detailedBillRepository, type BillingItemInput } from "../repositories/detailed-bill.repository.js";
 import { projectBillingRepository } from "../repositories/project-billing.repository.js";
 import { projectRepository } from "../repositories/project.repository.js";
-import { gstOn, itemAmount, percentageAmount, round2, tdsOn } from "../utils/bill-calc.js";
+import { escalationAmount, gstOn, itemAmount, percentageAmount, round2, tdsOn } from "../utils/bill-calc.js";
 import { badRequest, notFound } from "../utils/errors.js";
 
 type ContractInput = {
@@ -19,6 +19,10 @@ type DetailedBillInput = {
   billNo: string;
   month: string;
   contractorCost: number;
+  gstMode: "CGST_SGST" | "IGST";
+  escalationPercent: number;
+  escalationPrevious: number;
+  escalationNote: string;
   lines: Array<{ itemId: string; qty: number }>;
 };
 
@@ -42,6 +46,7 @@ async function calculateClaim(projectId: string, payload: DetailedBillInput, pre
   if (!contract) throw badRequest("Fill in the Bill Setup for this project first.");
 
   let basic: number;
+  let escalation = { escalationPercent: 0, escalationPrevious: 0, escalationNote: "" };
   let lines: Array<{ itemId: string; name: string; qty: number; amount: number }> = [];
 
   if (contract.type === "PERCENTAGE") {
@@ -68,10 +73,14 @@ async function calculateClaim(projectId: string, payload: DetailedBillInput, pre
         return { itemId: item.id, name: item.name, qty, amount: itemAmount(item.rate, qty) };
       });
     if (lines.length === 0) throw badRequest("Enter a quantity for at least one item.");
-    basic = lines.reduce((sum, line) => sum + line.amount, 0);
+    const totalCost = lines.reduce((sum, line) => sum + line.amount, 0);
+    const { escalationPercent, escalationPrevious, escalationNote } = payload;
+    escalation = { escalationPercent, escalationPrevious, escalationNote };
+    // GST and TDS are charged on the grand total, escalation included.
+    basic = round2(totalCost + escalationAmount(totalCost, escalationPercent));
   }
 
-  const { gst, total } = gstOn(basic, contract.gstMode);
+  const { gst, total } = gstOn(basic, payload.gstMode);
   return {
     lines,
     fields: {
@@ -79,7 +88,9 @@ async function calculateClaim(projectId: string, payload: DetailedBillInput, pre
       gstAmount: gst,
       totalAmount: total,
       tds: tdsOn(basic, contract.tdsPercent),
-      contractorCost: contract.type === "PERCENTAGE" ? payload.contractorCost : 0
+      contractorCost: contract.type === "PERCENTAGE" ? payload.contractorCost : 0,
+      gstMode: payload.gstMode,
+      ...escalation
     }
   };
 }

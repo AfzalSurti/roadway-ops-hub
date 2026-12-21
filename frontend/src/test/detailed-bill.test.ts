@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as server from "../../../backend/src/utils/bill-calc";
 import { detailedBillService } from "../../../backend/src/services/detailed-bill.service";
 import { projectBillingService } from "../../../backend/src/services/project-billing.service";
+import { detailedBillSchema } from "../../../backend/src/validators/project-billing.validator";
 import * as browser from "@/lib/detailed-bill";
 import type { BillingContract, BillingHead, ProjectBillingEntry } from "@/lib/domain";
 
@@ -88,7 +89,7 @@ const headWise = {
   items: RA02.map(([head, description, rate, contractQty]) => ({ head, description, name: "", rate, contractQty, openingQty: 0 }))
 };
 const percentage = { type: "PERCENTAGE" as const, gstMode: "IGST" as const, percentage: 0.414, openingAmount: 0, tdsPercent: 0, items: [] };
-const bill = (patch: object) => ({ date: "2021-09-01", raBillNo: "RA", billNo: "", month: "", contractorCost: 0, lines: [], ...patch });
+const bill = (patch: object) => ({ date: "2021-09-01", raBillNo: "RA", billNo: "", month: "", contractorCost: 0, gstMode: "CGST_SGST" as const, escalationPercent: 0, escalationPrevious: 0, escalationNote: "", lines: [], ...patch });
 const month = (column: 4 | 5) => bill({ lines: RA02.map((row, i) => ({ itemId: `i${i}`, qty: row[column] })) });
 
 beforeEach(() => {
@@ -166,12 +167,45 @@ describe("RA-02 (head-wise bill)", () => {
   });
 });
 
+describe("escalation and GST on each bill", () => {
+  // RA-10 (Adilabad): total cost 1,72,33,763 till last invoice and 33,20,225 in this one, escalation @ 10%.
+  const items = [{ head: "KEY_STAFF", description: "All heads", name: "", rate: 1, contractQty: 52424740, openingQty: 17233763 }];
+  const ra10 = (patch: object = {}) =>
+    bill({ lines: [{ itemId: "i0", qty: 3320225 }], escalationPercent: 10, escalationPrevious: 838346.75, ...patch });
+  beforeEach(() => detailedBillService.saveContract("p1", { ...headWise, items } as any));
+
+  it("gives the same escalation and grand total as the client's RA-10, with GST and TDS on the grand total", async () => {
+    await detailedBillService.createBill("p1", ra10());
+    const entry = db.entries[0];
+    const { total } = browser.buildBillSummary(db.contract, [], entry.lines);
+    const rows = browser.escalationRows(total, entry)!;
+    expect(rows.escalation.amount).toEqual({ previous: 838346.75, current: 332022.5, cumulative: 1170369.25 });
+    expect(rows.grandTotal.amount).toEqual({ contract: 52424740, previous: 18072109.75, current: 3652247.5, cumulative: 21724357.25 });
+    expect(entry).toMatchObject({ basicAmountClaimed: 3652247.5, gstAmount: 657404, totalAmount: 4309652, tds: 365230 });
+    expect(browser.billTotals(db.contract, 3652247.5, "CGST_SGST")).toMatchObject({ gst: 657404, total: 4309652, tds: 365230 });
+  });
+
+  it("starts the next bill with all the escalation billed so far, and lets each bill pick its GST", async () => {
+    await detailedBillService.createBill("p1", ra10());
+    expect(browser.nextBillDefaults(db.contract, db.entries)).toMatchObject({ gstMode: "CGST_SGST", escalationPercent: 10, escalationPrevious: 1170369.25 });
+    await detailedBillService.createBill("p1", ra10({ gstMode: "IGST", lines: [{ itemId: "i0", qty: 1000 }] }));
+    expect(db.entries[1]).toMatchObject({ gstMode: "IGST", basicAmountClaimed: 1100, gstAmount: 198, totalAmount: 1298 });
+    expect(db.entries[0].gstMode).toBe("CGST_SGST");
+  });
+
+  it("only takes the escalation rates of the contract", () => {
+    const ok = (escalationPercent: number) => detailedBillSchema.safeParse(ra10({ escalationPercent })).success;
+    expect([0, 5, 10, 15, 20, 25, 30].every(ok)).toBe(true);
+    expect(ok(12)).toBe(false);
+  });
+});
+
 describe("RA-01 (percentage bill)", () => {
   it("gives the same totals as the client's proforma and tax invoice", async () => {
     await detailedBillService.saveContract("p1", percentage);
-    await detailedBillService.createBill("p1", bill({ contractorCost: 1007009717 }));
+    await detailedBillService.createBill("p1", bill({ contractorCost: 1007009717, gstMode: "IGST" }));
     expect(db.entries[0]).toMatchObject({ basicAmountClaimed: 4169020.23, gstAmount: 750423.64, totalAmount: 4919444 });
-    await detailedBillService.updateBill("b1", bill({ contractorCost: 1016347101 }));
+    await detailedBillService.updateBill("b1", bill({ contractorCost: 1016347101, gstMode: "IGST" }));
     expect(db.entries[0]).toMatchObject({ basicAmountClaimed: 4207677, gstAmount: 757381.86, totalAmount: 4965059, tds: 0 });
   });
 
@@ -188,6 +222,7 @@ it("previews in the browser exactly what the server saves", () => {
   for (const basic of [0, 550, 1414950, 1423350, 4169020.23, 4207677, 12345.67]) {
     expect(browser.gstOn(basic, "IGST")).toEqual(server.gstOn(basic, "IGST"));
     expect(browser.gstOn(basic, "CGST_SGST")).toEqual(server.gstOn(basic, "CGST_SGST"));
+    expect(browser.escalationAmount(basic, 15)).toBe(server.escalationAmount(basic, 15));
     expect(browser.tdsOn(basic, 10)).toBe(server.tdsOn(basic, 10));
     expect(browser.itemAmount(basic, 0.16)).toBe(server.itemAmount(basic, 0.16));
     expect(browser.percentageAmount(basic, 0.414)).toBe(server.percentageAmount(basic, 0.414));

@@ -11,12 +11,20 @@ export function BillTotalRow({ label, value, bold = false }: { label: string; va
 }
 
 /** The foot of an RA bill: claim, GST, total, and TDS when the setup shows it. */
-export function BillTotals({ contract, basic }: { contract: BillingContract; basic: number }) {
-  const totals = billTotals(contract, basic);
+export function BillTotals({
+  contract,
+  basic,
+  gstMode
+}: {
+  contract: BillingContract;
+  basic: number;
+  gstMode: BillingContract["gstMode"];
+}) {
+  const totals = billTotals(contract, basic, gstMode);
   return (
     <div className="rounded-xl border border-border/40 bg-secondary/20 p-4 text-sm space-y-1 sm:ml-auto sm:w-96">
       <BillTotalRow label="This bill (without GST)" value={totals.basic} />
-      {gstLines(contract.gstMode, totals.gst).map((line) => (
+      {gstLines(gstMode, totals.gst).map((line) => (
         <BillTotalRow key={line.label} label={line.label} value={line.amount} />
       ))}
       <BillTotalRow label="Total with GST" value={totals.total} bold />

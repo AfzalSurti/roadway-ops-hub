@@ -1180,6 +1180,14 @@ model ProjectBillingEntry {
   isDetailed         Boolean              @default(false)
   /// PERCENTAGE bills only: the contractor's total cost up to this bill.
   contractorCost     Float                @default(0)
+  /// Detailed bills: the GST charged on this bill; null = the Bill Setup's.
+  gstMode            BillingGstMode?
+  /// HEAD_WISE bills only: escalation as per contract, as a % of this bill's total cost. The claim includes it.
+  escalationPercent  Float                @default(0)
+  /// Escalation billed up to the previous bill, typed in by the user.
+  escalationPrevious Float                @default(0)
+  /// The escalation line's wording on the bill; blank = the standard one.
+  escalationNote     String               @default("")
   sortOrder          Int                  @default(0)
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt

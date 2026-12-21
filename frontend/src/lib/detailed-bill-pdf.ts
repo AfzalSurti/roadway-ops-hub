@@ -5,6 +5,7 @@ import {
   billTotals,
   buildBillSummary,
   buildPercentageSummary,
+  escalationRows,
   formatQty,
   formatRupees,
   gstLines,
@@ -56,7 +57,8 @@ type BillPdfParams = {
 export function buildDetailedBillPdf({ entry, contract, previous, project }: BillPdfParams) {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const right = doc.internal.pageSize.getWidth() - LEFT;
-  const totals = billTotals(contract, entry.basicAmountClaimed);
+  const gstMode = entry.gstMode ?? contract.gstMode;
+  const totals = billTotals(contract, entry.basicAmountClaimed, gstMode);
   const { heads, total } = buildBillSummary(contract, previous, entry.lines);
   const tableEnd = () => (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
 
@@ -94,7 +96,7 @@ export function buildDetailedBillPdf({ entry, contract, previous, project }: Bil
   }
 
   const taxRows: Array<[string, string]> = [
-    ...gstLines(contract.gstMode, totals.gst).map((l): [string, string] => [`Add: ${l.label}`, formatRupees(l.amount)]),
+    ...gstLines(gstMode, totals.gst).map((l): [string, string] => [`Add: ${l.label}`, formatRupees(l.amount)]),
     ["Total with GST", formatRupees(totals.total)]
   ];
   if (totals.tds > 0) {
@@ -119,6 +121,9 @@ export function buildDetailedBillPdf({ entry, contract, previous, project }: Bil
   } else {
     // The client's summary has no balance column; the detail pages do.
     const summaryCells = (f: BillFigures) => columns(f).slice(0, 4).map(formatRupees);
+    const escalation = escalationRows(total, entry);
+    const extraCells = (f: Partial<BillFigures>) =>
+      [f.contract, f.previous, f.current, f.cumulative].map((v) => (v === undefined ? "" : formatRupees(v)));
     autoTable(doc, {
       ...TABLE,
       startY: y + 2,
@@ -135,6 +140,12 @@ export function buildDetailedBillPdf({ entry, contract, previous, project }: Bil
       body: [
         ...heads.map((h) => [`${h.no}.`, h.title, ...summaryCells(h.amount)]),
         boldRow(["", "Total Cost (INR)", ...summaryCells(total)]),
+        ...(escalation
+          ? [
+              ["", plain(escalation.escalation.label), ...extraCells(escalation.escalation.amount)],
+              boldRow(["", escalation.grandTotal.label, ...extraCells(escalation.grandTotal.amount)])
+            ]
+          : []),
         ...taxRows.map(([label, value]) => ["", label, "", "", value, ""])
       ],
       columnStyles: {

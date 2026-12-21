@@ -19,6 +19,11 @@ export function percentageAmount(contractorCost: number, percentage: number) {
   return round2((contractorCost * percentage) / 100);
 }
 
+/** Escalation as per contract on a bill's total cost. */
+export function escalationAmount(totalCost: number, percent: number) {
+  return round2((totalCost * percent) / 100);
+}
+
 /** 18% GST — as two halves of 9%, each in whole rupees, or as one IGST figure. The total is in whole rupees. */
 export function gstOn(basic: number, mode: "CGST_SGST" | "IGST") {
   const gst = mode === "IGST" ? round2(basic * 0.18) : Math.round(clean(basic * 0.09)) * 2;

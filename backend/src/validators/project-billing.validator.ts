@@ -75,5 +75,11 @@ export const detailedBillSchema = z.object({
   billNo: z.string().trim().max(100),
   month: z.string().trim().max(60),
   contractorCost: amount,
+  gstMode: z.enum(["CGST_SGST", "IGST"]),
+  escalationPercent: z
+    .number()
+    .refine((value) => [0, 5, 10, 15, 20, 25, 30].includes(value), "Escalation must be 5, 10, 15, 20, 25 or 30%"),
+  escalationPrevious: amount,
+  escalationNote: z.string().trim().max(500),
   lines: z.array(z.object({ itemId: z.string(), qty: amount })).max(300)
 });

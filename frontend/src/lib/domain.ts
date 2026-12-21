@@ -650,6 +650,14 @@ export type ProjectBillingEntry = {
   isDetailed: boolean;
   /** Percentage bills only: the contractor's total cost up to this bill. */
   contractorCost: number;
+  /** The GST charged on this bill; null = the Bill Setup's. */
+  gstMode: BillingContract["gstMode"] | null;
+  /** Head-wise bills only: escalation as per contract, as a % of this bill's total cost. The claim includes it. */
+  escalationPercent: number;
+  /** Escalation billed up to the previous bill, typed in by the user. */
+  escalationPrevious: number;
+  /** The escalation line's wording on the bill; blank = the standard one. */
+  escalationNote: string;
   lines: BillingLine[];
   sortOrder: number;
   createdAt: string;
@@ -704,6 +712,10 @@ export type DetailedBillPayload = {
   billNo: string;
   month: string;
   contractorCost: number;
+  gstMode: BillingContract["gstMode"];
+  escalationPercent: number;
+  escalationPrevious: number;
+  escalationNote: string;
   lines: Array<{ itemId: string; qty: number }>;
 };
 
