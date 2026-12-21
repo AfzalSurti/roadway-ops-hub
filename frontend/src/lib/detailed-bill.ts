@@ -1,4 +1,4 @@
-import type { BillingContract, BillingHead, BillingItem, BillingLine, ProjectBillingEntry } from "@/lib/domain";
+import type { BillingContract, BillingHead, BillingItem, BillingLine, FinancialProjectSummary, ProjectBillingEntry } from "@/lib/domain";
 
 /**
  * The bill heads in the order the client prints them. Key and Sub-Professional staff are entered
@@ -167,6 +167,16 @@ export function gstLines(mode: BillingContract["gstMode"], gst: number) {
         { label: "SGST @ 9%", amount: gst / 2 },
         { label: "CGST @ 9%", amount: gst / 2 }
       ];
+}
+
+/** Who a bill is addressed to, one line per row: the saved "Bill To", or else the project's own details. */
+export function billToText(project?: Partial<FinancialProjectSummary>) {
+  const saved = project?.billTo?.trim();
+  if (saved) return saved;
+  return [project?.designation, project?.department, project?.billingName, project?.addressWithPincode]
+    .map((value) => value?.trim())
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function formatRupees(value: number) {

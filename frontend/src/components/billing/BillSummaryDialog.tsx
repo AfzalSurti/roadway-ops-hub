@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
-import { ChevronDown, ChevronRight, Download, FileSpreadsheet, Pencil } from "lucide-react";
-import { toast } from "sonner";
+import { ChevronDown, ChevronRight, Eye, Pencil } from "lucide-react";
+import { BillPreviewDialog } from "@/components/billing/BillPreviewDialog";
 import { BillTotalRow, BillTotals } from "@/components/billing/BillTotals";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,7 +14,6 @@ import {
   formatRupees,
   type BillFigures
 } from "@/lib/detailed-bill";
-import { downloadDetailedBillPdf } from "@/lib/detailed-bill-pdf";
 
 const COLUMNS: Array<[keyof BillFigures, string]> = [
   ["contract", "As per Contract"],
@@ -58,6 +57,7 @@ export function BillSummaryDialog({
   const percentage = buildPercentageSummary(contract, previous, entry.contractorCost);
   // Remuneration starts open, so Key and Sub-Professional staff are seen straight away.
   const [openHeads, setOpenHeads] = useState<string[]>(["I"]);
+  const [showPreview, setShowPreview] = useState(false);
 
   const isLatest = entries.every((e) => !e.isDetailed || e.sortOrder <= entry.sortOrder);
   const isSettled = entry.basicAmountPassed > 0 || entry.chequeAmount > 0;
@@ -66,16 +66,6 @@ export function BillSummaryDialog({
     : isSettled
       ? "The client has already passed or paid this bill"
       : undefined;
-
-  const downloadExcel = async () => {
-    try {
-      // Loaded only when needed: the Excel library is large and most visits never use it.
-      const { downloadDetailedBillExcel } = await import("@/lib/detailed-bill-excel");
-      downloadDetailedBillExcel({ entry, contract, previous, project });
-    } catch {
-      toast.error("Could not make the Excel file. Refresh the page and try again.");
-    }
-  };
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -199,13 +189,20 @@ export function BillSummaryDialog({
           <Button variant="outline" className="gap-1.5" disabled={Boolean(lockedReason)} onClick={onEdit}>
             <Pencil className="h-4 w-4" /> Edit Bill
           </Button>
-          <Button variant="outline" className="gap-1.5" onClick={() => void downloadExcel()}>
-            <FileSpreadsheet className="h-4 w-4" /> Download Excel
-          </Button>
-          <Button className="gap-1.5" onClick={() => downloadDetailedBillPdf({ entry, contract, previous, project })}>
-            <Download className="h-4 w-4" /> Download PDF
+          <Button className="gap-1.5" disabled={!project} onClick={() => setShowPreview(true)}>
+            <Eye className="h-4 w-4" /> Preview &amp; Download
           </Button>
         </DialogFooter>
+
+        {showPreview && project ? (
+          <BillPreviewDialog
+            entry={entry}
+            contract={contract}
+            previous={previous}
+            project={project}
+            onClose={() => setShowPreview(false)}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );

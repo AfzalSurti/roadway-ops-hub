@@ -1522,6 +1522,13 @@ export const api = {
     });
   },
 
+  saveBillTo(projectId: string, billTo: string) {
+    return request<{ billTo: string }>(`/project-billing/project/${projectId}/bill-to`, {
+      method: "PUT",
+      body: JSON.stringify({ billTo })
+    });
+  },
+
   createDetailedBill(projectId: string, payload: DetailedBillPayload) {
     return request<ProjectBillingEntry>(`/project-billing/project/${projectId}/detailed`, {
       method: "POST",

@@ -177,6 +177,8 @@ model Project {
   emdAmount               String                  @default("")
   emdIssueDate            DateTime?
   emdExpiryDate           DateTime?
+  /// The "To," name and address printed on every bill; blank = taken from the requisition form.
+  billTo                  String                  @default("")
   requisitionForm         ProjectRequisitionForm?
   financialPlan           ProjectFinancialPlan?
   createdAt               DateTime                @default(now())

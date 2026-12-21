@@ -319,6 +319,8 @@ export function downloadProperBillPdf(params: {
   raBill: FinancialRaBill;
   workOrderNumber?: string;
   workOrderDate?: string | null;
+  /** The saved "Bill To" block; blank = the four fields below. */
+  billTo?: string;
   billingName?: string;
   designation?: string;
   department?: string;
@@ -356,20 +358,14 @@ export function downloadProperBillPdf(params: {
   doc.text("To,", LEFT, y);
   y += 5;
   doc.setFont("times", "normal");
-  doc.text(params.designation ?? "Deputy Executive Engineer", LEFT, y);
-  y += 5;
-  if (params.department) {
-    doc.text(params.department, LEFT, y);
-    y += 5;
-  }
-  if (params.billingName) {
-    doc.text(params.billingName, LEFT, y);
-    y += 5;
-  }
-  if (params.addressWithPincode) {
-    const addr = doc.splitTextToSize(params.addressWithPincode, W - 4) as string[];
-    doc.text(addr, LEFT, y);
-    y += addr.length * 4.6;
+  const billTo = params.billTo?.trim()
+    ? params.billTo.trim().split("\n")
+    : [params.designation ?? "Deputy Executive Engineer", params.department, params.billingName, params.addressWithPincode];
+  for (const value of billTo) {
+    if (!value) continue;
+    const lines = doc.splitTextToSize(value, W - 4) as string[];
+    doc.text(lines, LEFT, y);
+    y += lines.length * 5;
   }
   y += 3;
 

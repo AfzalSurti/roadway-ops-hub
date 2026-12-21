@@ -539,6 +539,8 @@ export type FinancialProjectSummary = {
   requisitionFormId: string;
   workOrderNumber?: string;
   workOrderDate?: string | null;
+  /** The "To," block printed on bills, one line per row; blank = made from the four fields below. */
+  billTo?: string;
   billingName?: string;
   designation?: string;
   department?: string;

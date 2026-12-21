@@ -39,6 +39,11 @@ export const projectBillingController = {
     return sendSuccess(res, result);
   },
 
+  async saveBillTo(req: Request, res: Response) {
+    const result = await projectBillingService.saveBillTo(req.params.projectId, req.body.billTo);
+    return sendSuccess(res, result);
+  },
+
   async createDetailed(req: Request, res: Response) {
     const result = await detailedBillService.createBill(req.params.projectId, req.body);
     return sendSuccess(res, result, 201);

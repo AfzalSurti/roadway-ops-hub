@@ -1,5 +1,6 @@
 import { projectBillingRepository } from "../repositories/project-billing.repository.js";
 import { detailedBillRepository } from "../repositories/detailed-bill.repository.js";
+import { projectRepository } from "../repositories/project.repository.js";
 import { badRequest, notFound } from "../utils/errors.js";
 
 type BillingEntryFields = {
@@ -62,6 +63,13 @@ function normalizeNumbers(fields: BillingEntryFields) {
 export const projectBillingService = {
   listByProject(projectId: string) {
     return projectBillingRepository.listByProject(projectId);
+  },
+
+  /** The "To," block printed on every bill of the project; blank goes back to the project's own details. */
+  async saveBillTo(projectId: string, billTo: string) {
+    if (!(await projectRepository.findById(projectId))) throw notFound("Project not found");
+    await projectRepository.update(projectId, { billTo });
+    return { billTo };
   },
 
   async create(projectId: string, payload: BillingEntryFields) {

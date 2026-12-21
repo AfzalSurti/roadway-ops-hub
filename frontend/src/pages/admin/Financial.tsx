@@ -594,6 +594,7 @@ export default function AdminFinancial() {
       raBill,
       workOrderNumber: detail.project.workOrderNumber,
       workOrderDate: detail.project.workOrderDate,
+      billTo: detail.project.billTo,
       billingName: detail.project.billingName,
       designation: detail.project.designation,
       department: detail.project.department,

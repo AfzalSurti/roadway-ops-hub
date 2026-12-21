@@ -22,6 +22,7 @@ import {
   emptyBillForm,
   type BillFormState
 } from "@/components/billing/BillFormFields";
+import { BillToCard } from "@/components/billing/BillToCard";
 import { BillSetupDialog } from "@/components/billing/BillSetupDialog";
 import { BillSummaryDialog } from "@/components/billing/BillSummaryDialog";
 import { DetailedBillDialog } from "@/components/billing/DetailedBillDialog";
@@ -185,6 +186,8 @@ export default function AccountsBillingLedger() {
               <p className="font-medium">{projectDetail ? money(projectDetail.project.contractValue) : "-"}</p>
             </div>
           </div>
+
+          {projectDetail ? <BillToCard key={projectDetail.project.id} project={projectDetail.project} /> : null}
 
           <div className="flex items-center justify-between mb-3">
             <div>

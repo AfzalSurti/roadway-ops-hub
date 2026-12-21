@@ -186,6 +186,7 @@ export const financialService = {
         requisitionFormId: project.requisitionForm!.id,
         workOrderNumber: project.requisitionForm!.workOrderNumber,
         workOrderDate: project.requisitionForm!.workOrderDate,
+        billTo: project.billTo,
         billingName: project.requisitionForm!.billingName,
         designation: project.requisitionForm!.designation,
         department: project.requisitionForm!.department,

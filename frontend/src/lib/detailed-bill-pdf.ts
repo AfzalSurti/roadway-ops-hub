@@ -3,6 +3,7 @@ import autoTable, { type RowInput } from "jspdf-autotable";
 import type { BillingContract, FinancialProjectSummary, ProjectBillingEntry } from "@/lib/domain";
 import {
   billTotals,
+  billToText,
   buildBillSummary,
   buildPercentageSummary,
   escalationRows,
@@ -74,7 +75,7 @@ export function buildDetailedBillPdf({ entry, contract, previous, project }: Bil
   y += 6;
   doc.text("To,", LEFT, y);
   doc.setFont("times", "normal");
-  for (const value of [project?.designation, project?.department, project?.billingName, project?.addressWithPincode]) {
+  for (const value of billToText(project).split("\n")) {
     if (!value?.trim()) continue;
     const lines = doc.splitTextToSize(plain(value), right - LEFT) as string[];
     doc.text(lines, LEFT, y + 4.5);

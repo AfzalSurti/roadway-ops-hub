@@ -2,6 +2,7 @@ import XLSX from "xlsx-js-style";
 import type { BillingContract, BillingHead, FinancialProjectSummary, ProjectBillingEntry } from "@/lib/domain";
 import {
   billTotals,
+  billToText,
   buildBillSummary,
   buildPercentageSummary,
   escalationRows,
@@ -184,8 +185,8 @@ function writeBillTop(sheet: BillSheet, last: number, { entry, project }: BillEx
   const date = entry.date ? new Date(entry.date).toLocaleDateString("en-GB").replace(/\//g, ".") : "-";
   text([entry.billNo && `Bill No.: ${entry.billNo}`, entry.raBillNo, `Date: ${date}`].filter(Boolean).join("     "), { box: false, bold: true });
   text("To,", { box: false, bold: true });
-  for (const value of [project?.designation, project?.department, project?.billingName, project?.addressWithPincode]) {
-    if (value?.trim()) text(value);
+  for (const value of billToText(project).split("\n")) {
+    if (value.trim()) text(value);
   }
   sheet.row++;
   for (const [label, value] of [
