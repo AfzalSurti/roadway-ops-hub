@@ -723,6 +723,21 @@ export type DetailedBillPayload = {
   lines: Array<{ itemId: string; qty: number }>;
 };
 
+/** One project's row in Financial Planning, for one financial year (April to March). */
+export type SalesPlanRow = {
+  projectId: string;
+  projectNumber: string;
+  clientName: string;
+  /** Work order value without GST. */
+  projectCost: number;
+  /** Claimed (without GST) in bills dated before 1 April of the year, or with no date. */
+  uptoDateSale: number;
+  /** Claimed in bills dated in each month, April first. */
+  billed: number[];
+  /** Typed-in plan for each month, April first. */
+  planned: number[];
+};
+
 export type ProjectBillingSummaryRow = {
   projectId: string;
   projectName: string;

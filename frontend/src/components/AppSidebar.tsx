@@ -19,6 +19,7 @@ import {
   Cog,
   Clock,
   Briefcase,
+  CalendarRange,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
@@ -63,6 +64,7 @@ const accountsNav = [
   { to: "/accounts/dashboard", icon: LayoutDashboard, label: "Dashboard" },
   { to: "/accounts/financial", icon: Landmark, label: "Financial" },
   { to: "/accounts/billing", icon: Receipt, label: "Billing" },
+  { to: "/accounts/financial-planning", icon: CalendarRange, label: "Financial Planning" },
   { to: "/accounts/staff-planning", icon: Users, label: "Staff Planning" },
 ];
 

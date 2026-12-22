@@ -194,6 +194,7 @@ model Project {
   contractActivities      ContractActivity[]
   billingEntries          ProjectBillingEntry[]
   billingContract         ProjectBillingContract?
+  salesPlans              ProjectSalesPlan[]
   subStaffAssignments     SubStaffAssignment[]
 
   @@index([name])
@@ -1269,6 +1270,22 @@ model ProjectBillingLine {
 
   @@unique([entryId, itemId])
   @@index([itemId])
+}
+
+/// Financial Planning: the sale (bill amount without GST) planned for each month of one financial year.
+/// What was already billed is never stored here — it comes from the project's bills.
+model ProjectSalesPlan {
+  id            String   @id @default(cuid())
+  projectId     String
+  /// The year the financial year starts in: 2027 = April 2027 to March 2028.
+  financialYear Int
+  /// 12 amounts, April first and March last.
+  amounts       Float[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, financialYear])
 }
 
 /// Intermediate / sub-professional staff deployment (CAD Expert, Horticulture, Highway/Bridge Design

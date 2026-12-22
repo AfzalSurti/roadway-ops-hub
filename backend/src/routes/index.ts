@@ -21,6 +21,7 @@ import { contractRouter } from "./contract.routes.js";
 import { hoursRouter } from "./hours.routes.js";
 import { projectBillingRouter } from "./project-billing.routes.js";
 import { subStaffRouter } from "./sub-staff.routes.js";
+import { salesPlanRouter } from "./sales-plan.routes.js";
 
 export const apiRouter = Router();
 
@@ -46,3 +47,4 @@ apiRouter.use("/contract", contractRouter);
 apiRouter.use("/hours", hoursRouter);
 apiRouter.use("/project-billing", projectBillingRouter);
 apiRouter.use("/sub-staff", subStaffRouter);
+apiRouter.use("/sales-plan", salesPlanRouter);

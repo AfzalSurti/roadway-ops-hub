@@ -54,6 +54,7 @@ import type {
   DetailedBillPayload,
   ProjectBillingEntry,
   ProjectBillingSummary,
+  SalesPlanRow,
   SubStaffAssignment,
   SubStaffOptions,
   SubStaffAssignmentStatus,
@@ -1540,6 +1541,17 @@ export const api = {
     return request<ProjectBillingEntry>(`/project-billing/${id}/detailed`, {
       method: "PUT",
       body: JSON.stringify(payload)
+    });
+  },
+
+  getSalesPlan(financialYear: number) {
+    return request<SalesPlanRow[]>(`/sales-plan/${financialYear}`);
+  },
+
+  saveSalesPlan(projectId: string, financialYear: number, amounts: number[]) {
+    return request<{ amounts: number[] }>(`/sales-plan/${financialYear}/${projectId}`, {
+      method: "PUT",
+      body: JSON.stringify({ amounts })
     });
   },
 
