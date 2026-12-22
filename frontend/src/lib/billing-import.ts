@@ -23,11 +23,28 @@ type FieldKey =
   | "month"
   | "basicAmountClaimed"
   | "basicAmountPassed"
+  | "gstAmount"
+  | "totalAmount"
   | "tds"
   | "sdRetention"
   | "gstDeduction"
+  | "amountToReceive"
   | "chequeAmount"
+  | "amountHold"
   | "gstReceived";
+
+/** Worked out like Add Bill when the sheet has no figures in that column; otherwise copied as it is (blank = 0). */
+const SHEET_FIGURES = ["gstAmount", "totalAmount", "amountToReceive", "amountHold"] as const;
+const AMOUNT_FIELDS: FieldKey[] = [
+  "basicAmountClaimed",
+  "basicAmountPassed",
+  ...SHEET_FIGURES,
+  "tds",
+  "sdRetention",
+  "gstDeduction",
+  "chequeAmount",
+  "gstReceived"
+];
 
 const HEADER_ALIASES: Record<string, FieldKey> = {
   date: "date",
@@ -35,18 +52,28 @@ const HEADER_ALIASES: Record<string, FieldKey> = {
   "ra bill no": "raBillNo",
   "ra bill no.": "raBillNo",
   "ra bill number": "raBillNo",
+  "ra bill": "raBillNo",
   "bill no": "billNo",
   "bill no.": "billNo",
   "bill number": "billNo",
+  "tax inv. no.": "billNo",
+  "tax inv no": "billNo",
+  "tax invoice no.": "billNo",
+  "tax bill no.": "billNo",
   month: "month",
+  "billing month": "month",
   "basic amount claimed": "basicAmountClaimed",
   "amount claimed": "basicAmountClaimed",
   claimed: "basicAmountClaimed",
   "basic amount passed by client": "basicAmountPassed",
   "basic amount passed": "basicAmountPassed",
   "amount passed": "basicAmountPassed",
+  "amount passed by client": "basicAmountPassed",
   passed: "basicAmountPassed",
+  "18% gst": "gstAmount",
+  "total amount": "totalAmount",
   tds: "tds",
+  "tds (10%)": "tds",
   "sd / retention money": "sdRetention",
   "sd/retention money": "sdRetention",
   "sd retention money": "sdRetention",
@@ -55,10 +82,18 @@ const HEADER_ALIASES: Record<string, FieldKey> = {
   retention: "sdRetention",
   gst: "gstDeduction",
   "gst (deduction)": "gstDeduction",
+  "gst (2%)": "gstDeduction",
+  "gst tds": "gstDeduction",
+  "amount to be received": "amountToReceive",
+  "amount receivable": "amountToReceive",
+  "amt hold": "amountHold",
+  "amount hold": "amountHold",
   "chq. amt": "chequeAmount",
   "chq amt": "chequeAmount",
   "cheque amount": "chequeAmount",
-  "gst received": "gstReceived"
+  "gst received": "gstReceived",
+  "gst received amt": "gstReceived",
+  "gst released": "gstReceived"
 };
 
 function normalizeHeader(value: unknown) {
@@ -104,7 +139,8 @@ function parseBillingDateCell(value: unknown): { date: string; error?: string } 
     return { date: `${y}-${m}-${d}` };
   }
   const text = cellString(value);
-  const dmy = text.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  // "23..05.2024" — a doubled dot is a typing slip, not a different date.
+  const dmy = text.match(/^(\d{1,2})[/.-]+(\d{1,2})[/.-]+(\d{4})$/);
   if (dmy) {
     return { date: `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}` };
   }
@@ -163,60 +199,83 @@ export function downloadBillingImportTemplate() {
   XLSX.writeFile(workbook, "billing-import-sample.xlsx");
 }
 
-/** Parse an uploaded Excel into rows ready to send, with the same auto-calc chain the Add Bill form uses. */
-export function readBillingImportFile(file: ArrayBuffer): {
+type SheetMatrix = (string | number | boolean | Date | null)[][];
+
+// Registers often have a title block (Work Order, Project No. ...) above the headings,
+// so the heading row is the first one that names at least three known columns.
+// A heading used twice (e.g. a second "GST" beside the Difference column) keeps its first column.
+function mapColumns(row: unknown[]) {
+  const map = new Map<number, FieldKey>();
+  const seen = new Set<FieldKey>();
+  row.forEach((header, index) => {
+    const key = HEADER_ALIASES[normalizeHeader(header)];
+    if (key && !seen.has(key)) {
+      seen.add(key);
+      map.set(index, key);
+    }
+  });
+  return map;
+}
+
+/** Our project numbers, e.g. GSAE2501R, written beside "PROJECT NO." in the title block. */
+const PROJECT_NUMBER = /^GS[A-Z]{2}\d{4}[A-Z]$/i;
+
+function parseBillingSheet(matrix: SheetMatrix): {
   rows: ParsedBillingImportRow[];
   errors: BillingImportParseIssue[];
+  projectNumber: string;
 } {
-  // cellDates stays off on purpose — see asset-import.ts / letter-import.ts for why.
-  const workbook = XLSX.read(file, { type: "array", cellDates: false });
-  const sheetName = workbook.SheetNames.find((name) => name.toLowerCase() !== "guide") ?? workbook.SheetNames[0];
-  if (!sheetName) {
-    return { rows: [], errors: [{ excelRow: 0, message: "Excel file has no sheets" }] };
-  }
-
-  const sheet = workbook.Sheets[sheetName];
-  const matrix = XLSX.utils.sheet_to_json<(string | number | boolean | Date | null)[]>(sheet, {
-    header: 1,
-    defval: "",
-    raw: true
-  });
   if (!matrix.length) {
-    return { rows: [], errors: [{ excelRow: 0, message: "Excel sheet is empty" }] };
+    return { rows: [], errors: [{ excelRow: 0, message: "Excel sheet is empty" }], projectNumber: "" };
   }
-
-  // Registers often have a title block (Work Order, Project No. ...) above the headings,
-  // so the heading row is the first one that names at least three known columns.
-  const mapColumns = (row: unknown[]) => {
-    const map = new Map<number, FieldKey>();
-    row.forEach((header, index) => {
-      const key = HEADER_ALIASES[normalizeHeader(header)];
-      if (key) map.set(index, key);
-    });
-    return map;
-  };
   const headerIndex = matrix.findIndex((row) => mapColumns(row ?? []).size >= 3);
   if (headerIndex < 0) {
-    return { rows: [], errors: [{ excelRow: 0, message: `No heading row found — it needs columns like ${BILLING_IMPORT_HEADERS.slice(0, 5).join(", ")}` }] };
+    return {
+      rows: [],
+      errors: [{ excelRow: 0, message: `No heading row found — it needs columns like ${BILLING_IMPORT_HEADERS.slice(0, 5).join(", ")}` }],
+      projectNumber: ""
+    };
   }
+  const projectNumber =
+    matrix
+      .slice(0, headerIndex)
+      .flat()
+      .map(cellString)
+      .find((value) => PROJECT_NUMBER.test(value))
+      ?.toUpperCase() ?? "";
   const columnMap = mapColumns(matrix[headerIndex]);
+
+  // Nothing from the TOTAL line ("TOTAL", "TOTAL :" or "GRAND TOTAL") down is a bill (notes, differences, GST received...).
+  // A part total such as "TOTAL (A)" sits between two blocks of bills, so only that line is skipped.
+  // The label is in the first columns; a note far to the right (e.g. "Total Diff") is not a TOTAL line.
+  const isPartTotal = (text: string) => /^total\s*\(/i.test(text);
+  const labels = (row: unknown[] | undefined) => (row ?? []).slice(0, 4).map(cellString);
+  let endIndex = matrix.findIndex(
+    (row, index) => index > headerIndex && labels(row).some((t) => /^(grand\s+)?total\b/i.test(t) && !isPartTotal(t))
+  );
+  if (endIndex < 0) endIndex = matrix.length;
+  const billLines = matrix.slice(headerIndex + 1, endIndex);
+  const sheetColumns = new Set<FieldKey>();
+  columnMap.forEach((field, colIndex) => {
+    if (billLines.some((row) => cellNumberString(row?.[colIndex]) !== "")) sheetColumns.add(field);
+  });
 
   const rows: ParsedBillingImportRow[] = [];
   const errors: BillingImportParseIssue[] = [];
 
-  for (let i = headerIndex + 1; i < matrix.length; i += 1) {
+  for (let i = headerIndex + 1; i < endIndex; i += 1) {
     const excelRow = i + 1;
     const values = matrix[i] ?? [];
     if (isRowEmpty(values)) continue;
+    if (labels(values).some(isPartTotal)) continue;
 
     const raw: Partial<Record<FieldKey, unknown>> = {};
     columnMap.forEach((field, colIndex) => {
       raw[field] = values[colIndex];
     });
-    // The register's TOTAL line, and lines with nothing in the bill columns, are not bills.
-    // Nothing below the TOTAL line is a bill (notes, differences, GST received...).
-    if (values.some((value) => /^total$/i.test(cellString(value)))) break;
-    if ([...columnMap.values()].every((field) => !cellString(raw[field]) || cellString(raw[field]) === "0")) continue;
+    // A line with no amounts and no RA bill number is not a bill (an empty row of zeros, a cancelled number).
+    const hasAmount = AMOUNT_FIELDS.some((field) => Number(cellNumberString(raw[field])) !== 0);
+    if (!hasAmount && !cellString(raw.raBillNo)) continue;
 
     const dateResult = parseBillingDateCell(raw.date);
     if (dateResult.error) {
@@ -244,8 +303,50 @@ export function readBillingImportFile(file: ArrayBuffer): {
     form = applyAutoCalc(form, "tds");
     form = applyAutoCalc(form, "chequeAmount");
 
+    // The register's own figures win over the worked-out ones, so the bills add up to its TOTAL line.
+    for (const field of SHEET_FIGURES) {
+      if (sheetColumns.has(field)) form = { ...form, [field]: cellNumberString(raw[field]) };
+    }
+
     rows.push({ excelRow, form });
   }
 
+  return { rows, errors, projectNumber };
+}
+
+function sheetMatrix(workbook: XLSX.WorkBook, name: string): SheetMatrix {
+  return XLSX.utils.sheet_to_json<SheetMatrix[number]>(workbook.Sheets[name], { header: 1, defval: "", raw: true });
+}
+
+/** Parse an uploaded Excel into rows ready to send, with the same auto-calc chain the Add Bill form uses. */
+export function readBillingImportFile(file: ArrayBuffer): {
+  rows: ParsedBillingImportRow[];
+  errors: BillingImportParseIssue[];
+} {
+  // cellDates stays off on purpose — see asset-import.ts / letter-import.ts for why.
+  const workbook = XLSX.read(file, { type: "array", cellDates: false });
+  const sheetName = workbook.SheetNames.find((name) => name.toLowerCase() !== "guide") ?? workbook.SheetNames[0];
+  if (!sheetName) {
+    return { rows: [], errors: [{ excelRow: 0, message: "Excel file has no sheets" }] };
+  }
+  const { rows, errors } = parseBillingSheet(sheetMatrix(workbook, sheetName));
   return { rows, errors };
+}
+
+export type BillingWorkbookSheet = {
+  sheetName: string;
+  projectNumber: string;
+  rows: ParsedBillingImportRow[];
+  errors: BillingImportParseIssue[];
+};
+
+/**
+ * A workbook with one bill register per project (like the AE Details file): every sheet that names a
+ * project number in its title block. Summary and blank format sheets name none, so they are left out.
+ */
+export function readBillingWorkbook(file: ArrayBuffer): BillingWorkbookSheet[] {
+  const workbook = XLSX.read(file, { type: "array", cellDates: false });
+  return workbook.SheetNames.map((sheetName) => ({ sheetName, ...parseBillingSheet(sheetMatrix(workbook, sheetName)) })).filter(
+    (sheet) => sheet.projectNumber
+  );
 }

@@ -23,9 +23,10 @@ import {
   type BillFormState
 } from "@/components/billing/BillFormFields";
 import { BillImportDialog } from "@/components/billing/BillImportDialog";
+import { BillWorkbookImportDialog } from "@/components/billing/BillWorkbookImportDialog";
 import { useDragScroll } from "@/hooks/useDragScroll";
 import { downloadBillingImportTemplate } from "@/lib/billing-import";
-import { Download, FileText, FileUp, Landmark, Loader2, Plus, Trash2 } from "lucide-react";
+import { Download, FileSpreadsheet, FileText, FileUp, Landmark, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 function money(value: number) {
@@ -83,6 +84,7 @@ export default function AccountsBillingLedger() {
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [showAddBill, setShowAddBill] = useState(false);
   const [showImportDialog, setShowImportDialog] = useState(false);
+  const [showWorkbookImport, setShowWorkbookImport] = useState(false);
   const [addForm, setAddForm] = useState<BillFormState>(emptyBillForm);
   const [editingBill, setEditingBill] = useState<ProjectBillingEntry | null>(null);
   const [editForm, setEditForm] = useState<BillFormState>(emptyBillForm);
@@ -256,6 +258,16 @@ export default function AccountsBillingLedger() {
               >
                 <FileUp className="h-4 w-4" />
                 Import Excel
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="gap-1.5"
+                title="One Excel with a bill register for each project, like the AE Details file"
+                onClick={() => setShowWorkbookImport(true)}
+              >
+                <FileSpreadsheet className="h-4 w-4" />
+                Import All Projects
               </Button>
               <Button size="sm" variant="outline" className="gap-1.5" onClick={openAdd}>
                 <Plus className="h-4 w-4" />
@@ -439,6 +451,7 @@ export default function AccountsBillingLedger() {
           onImported={refresh}
         />
       ) : null}
+      <BillWorkbookImportDialog open={showWorkbookImport} onOpenChange={setShowWorkbookImport} projects={eligibleProjects} />
     </PageWrapper>
   );
 }

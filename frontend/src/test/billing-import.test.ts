@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
-import { readBillingImportFile } from "@/lib/billing-import";
+import { readBillingImportFile, readBillingWorkbook } from "@/lib/billing-import";
 
 const _ = "";
 const file = (rows: unknown[][]) => {
@@ -63,5 +63,56 @@ describe("the Adilabad register", () => {
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([headings, ["02.06.2026", "RA-06", _, _, 1301396], ["TOTAL"], [_, _, _, _, _, _, _, _, _, _, _, _, 1043239.12, 0.12]]), "S");
     const { rows } = readBillingImportFile(XLSX.write(workbook, { type: "array", bookType: "xlsx" }));
     expect(rows.map((r) => r.form.raBillNo)).toEqual(["RA-06"]);
+  });
+});
+
+describe("a workbook with one register per project (AE Details)", () => {
+  const aeHeadings = [...headings, "Difference", "Cr.Note", "GST"];
+  const sheet = (projectNumber: string, bills: unknown[][], foot: unknown[][] = [["TOTAL :"]]) =>
+    XLSX.utils.aoa_to_sheet([["Work Order :"], [_, "443-Adilabad-Bela"], ["PROJECT NO. :", projectNumber], [], aeHeadings, ...bills, ...foot]);
+  const workbook = () => {
+    const book = XLSX.utils.book_new();
+    // The summary lists every project below its headings, so it must not be read as a register.
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["AE PROJECTS SUMMARY"], aeHeadings.slice(4), [1, "GSAE1802R", 100]]), "AE-SUMMARY");
+    XLSX.utils.book_append_sheet(
+      book,
+      sheet("GSAE2501R", [
+        // The register's own figures (a 1% cess taken off) and a second GST beside Difference.
+        ["25.11.2025", "RA-01", "GS25260395", "June to Sep-25", 1000, 1000, 180, 1180, 100, _, 20, 1050, 1000, 50, _, 5, 99, 777, "Total Diff"],
+        ["23..05.2026", "RA-02", _, _, 500, 500, 90, 590, 50, _, 10, 530, _, 530]
+      ]),
+      "443-Adilabad - Bela"
+    );
+    XLSX.utils.book_append_sheet(
+      book,
+      sheet("gsae2101r", [["01.01.2024", "RA-01", _, _, 10], ["TOTAL (A)", _, _, _, 10], ["01.02.2024", "RA-02", _, _, 20]], [
+        ["GRAND TOTAL (A) + (B)", _, _, _, 30],
+        ["13.05.2025", "RA-99", _, _, 5]
+      ]),
+      "264-NHAI Jammu"
+    );
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["Work Order :"], ["PROJECT NO. :"], aeHeadings]), "FORMAT");
+    return XLSX.write(book, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+  };
+
+  it("reads every project sheet with its project number and leaves the summary and format sheets out", () => {
+    const sheets = readBillingWorkbook(workbook());
+    expect(sheets.map((s) => [s.sheetName, s.projectNumber, s.rows.length, s.errors])).toEqual([
+      ["443-Adilabad - Bela", "GSAE2501R", 2, []],
+      ["264-NHAI Jammu", "GSAE2101R", 2, []]
+    ]);
+  });
+
+  it("copies the register's own figures, keeps the first GST column and reads a doubled dot in a date", () => {
+    const [adilabad] = readBillingWorkbook(workbook());
+    expect(adilabad.rows[0].form).toMatchObject({
+      gstAmount: "180", totalAmount: "1180", gstDeduction: "20", amountToReceive: "1050", chequeAmount: "1000", amountHold: "50"
+    });
+    expect(adilabad.rows[1].form.date).toBe("2026-05-23");
+  });
+
+  it("skips a part total between two blocks of bills and stops at the grand total", () => {
+    const [, jammu] = readBillingWorkbook(workbook());
+    expect(jammu.rows.map((r) => r.form.raBillNo)).toEqual(["RA-01", "RA-02"]);
   });
 });
