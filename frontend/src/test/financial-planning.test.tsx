@@ -24,12 +24,14 @@ it("takes the sale up to date and each month's billing from the bills' passed am
         requisitionForm: { clientName: "MoRTH Adilabad", amountOfWorkOrder: "8,25,00,000", workOrderValue: "" },
         billingEntries: [
           bill("2025-11-25", 350, 300),
-          bill("2027-03-31", 183),
+          bill("2027-03-31", 183, 183),
           bill(null, 0),
-          bill("2027-04-01", 8),
+          // Claimed but not passed yet: no sale until the client passes it.
+          bill("2027-03-15", 500),
+          bill("2027-04-01", 8, 8),
           bill("2027-04-30", 4, 2),
-          bill("2028-03-31", 5),
-          bill("2028-04-01", 999)
+          bill("2028-03-31", 5, 5),
+          bill("2028-04-01", 999, 999)
         ],
         salesPlans: [{ amounts: [8, 8, 8] }]
       }
