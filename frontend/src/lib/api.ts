@@ -1500,6 +1500,14 @@ export const api = {
     return request<{ deleted: boolean }>(`/project-billing/${id}`, { method: "DELETE" });
   },
 
+  /** Adds a project found in a billing workbook, or returns the one that already has its number. */
+  registerBillingProject(payload: { projectNumber: string; name: string; projectCost: number }) {
+    return request<{ id: string; name: string; projectNumber: string; action: "existing" | "completed" | "created" }>(
+      "/project-billing/projects",
+      { method: "POST", body: JSON.stringify(payload) }
+    );
+  },
+
   importProjectBillingEntries(projectId: string, rows: Array<Partial<ProjectBillingEntry>>) {
     return request<{
       createdCount: number;

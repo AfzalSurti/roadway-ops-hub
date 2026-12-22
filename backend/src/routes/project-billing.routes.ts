@@ -9,6 +9,7 @@ import {
   billDetailsSchema,
   bulkImportBillingEntriesSchema,
   detailedBillSchema,
+  registerProjectSchema,
   upsertBillingEntrySchema
 } from "../validators/project-billing.validator.js";
 
@@ -33,6 +34,7 @@ projectBillingRouter.get(
 );
 
 projectBillingRouter.use(requireRole("ADMIN", "ACCOUNTS"));
+projectBillingRouter.post("/projects", validate(registerProjectSchema), asyncHandler(projectBillingController.registerProject));
 projectBillingRouter.put(
   "/project/:projectId/contract",
   validate(billingContractSchema),

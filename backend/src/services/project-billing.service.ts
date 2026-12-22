@@ -1,6 +1,7 @@
 import { projectBillingRepository } from "../repositories/project-billing.repository.js";
 import { detailedBillRepository } from "../repositories/detailed-bill.repository.js";
 import { projectRepository } from "../repositories/project.repository.js";
+import { projectRequisitionFormRepository } from "../repositories/project-requisition-form.repository.js";
 import { badRequest, notFound } from "../utils/errors.js";
 
 type BillingEntryFields = {
@@ -60,6 +61,49 @@ function normalizeNumbers(fields: BillingEntryFields) {
   return out;
 }
 
+/**
+ * The least a requisition form needs for a project to show in Billing and Financial Planning. Everything
+ * else is left blank, to be filled in on the project's requisition form later.
+ */
+function registerRequisition(projectId: string, projectNumber: string, name: string, projectCost: number) {
+  const today = new Date();
+  const gst = round2(projectCost * 0.18);
+  return {
+    projectId,
+    costCentreDepartment: "",
+    hodDirectorName: "",
+    applicationDate: today,
+    clientName: "",
+    billingName: "",
+    addressWithPincode: "",
+    pincode: "",
+    gstNumber: "",
+    gstType: "REGISTERED",
+    contactName: "",
+    contactNumber: "",
+    designation: "",
+    department: "",
+    panTanNumber: "",
+    email: "",
+    workOrderValue: projectCost.toFixed(2),
+    projectStartingDate: today,
+    projectDurationDays: 0,
+    projectCompletionDate: today,
+    workOrderNumber: "",
+    newProjectNumber: projectNumber,
+    amountOfWorkOrder: projectCost.toFixed(2),
+    gstAmount: gst.toFixed(2),
+    totalAmount: round2(projectCost + gst).toFixed(2),
+    emdAmount: "0.00",
+    pgSdAmount: "0.00",
+    nameOfWork: name,
+    locationDistrict: "",
+    state: "",
+    approvedProjectNumber: projectNumber,
+    approvedBy: "Added with the billing register import"
+  };
+}
+
 export const projectBillingService = {
   listByProject(projectId: string) {
     return projectBillingRepository.listByProject(projectId);
@@ -83,6 +127,37 @@ export const projectBillingService = {
       sortOrder,
       ...normalizeNumbers(payload)
     });
+  },
+
+  /**
+   * A project named in a billing workbook. One with this number already is used as it is (given a short
+   * requisition form only if it has none, so it shows in Billing); otherwise it is added with the
+   * sheet's name and cost.
+   */
+  async registerProject({ projectNumber, name, projectCost }: { projectNumber: string; name: string; projectCost: number }) {
+    const number = projectNumber.trim().toUpperCase();
+    const existing = await projectBillingRepository.findProjectByNumber(number);
+    let project = existing ? { id: existing.id, name: existing.name } : null;
+    let action: "existing" | "completed" | "created" = "existing";
+
+    if (!project) {
+      // Project names are unique, so a name already used by another project gets the number added.
+      const nameTaken = await projectRepository.findByNameCaseInsensitive(name);
+      const gst = round2(projectCost * 0.18);
+      project = await projectRepository.create({
+        name: nameTaken ? `${name} (${number})` : name,
+        projectNumber: number,
+        woAmount: projectCost.toFixed(2),
+        woGstAmount: gst.toFixed(2),
+        woTotalAmount: round2(projectCost + gst).toFixed(2)
+      });
+      action = "created";
+    }
+    if (!existing?.requisitionForm) {
+      await projectRequisitionFormRepository.upsert(project.id, registerRequisition(project.id, number, name, projectCost));
+      if (action === "existing") action = "completed";
+    }
+    return { id: project.id, name: project.name, projectNumber: number, action };
   },
 
   async bulkImport(projectId: string, rows: BillingEntryFields[]) {

@@ -14,6 +14,15 @@ export const projectBillingRepository = {
     return prisma.projectBillingEntry.findUnique({ where: { id } });
   },
 
+  /** A project by its number, written in any case; with whether it has a requisition form yet. */
+  findProjectByNumber(projectNumber: string) {
+    return prisma.project.findFirst({
+      where: { projectNumber: { equals: projectNumber, mode: "insensitive" } },
+      select: { id: true, name: true, projectNumber: true, requisitionForm: { select: { id: true } } },
+      orderBy: { createdAt: "desc" }
+    });
+  },
+
   nextSortOrder(projectId: string) {
     return prisma.projectBillingEntry
       .aggregate({ where: { projectId }, _max: { sortOrder: true } })

@@ -14,6 +14,11 @@ export const projectBillingController = {
     return sendSuccess(res, result, 201);
   },
 
+  async registerProject(req: Request, res: Response) {
+    const result = await projectBillingService.registerProject(req.body);
+    return sendSuccess(res, result, 201);
+  },
+
   async bulkImport(req: Request, res: Response) {
     const result = await projectBillingService.bulkImport(req.params.projectId, req.body.rows);
     return sendSuccess(res, result, 201);

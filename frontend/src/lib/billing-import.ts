@@ -220,20 +220,33 @@ function mapColumns(row: unknown[]) {
 /** Our project numbers, e.g. GSAE2501R, written beside "PROJECT NO." in the title block. */
 const PROJECT_NUMBER = /^GS[A-Z]{2}\d{4}[A-Z]$/i;
 
+/** The first amount to the right of "PROJECT COST:" in the title block; 0 when it is blank. */
+function titleProjectCost(titleRows: SheetMatrix) {
+  for (const row of titleRows) {
+    const label = (row ?? []).findIndex((cell) => /project\s*cost/i.test(cellString(cell)));
+    if (label < 0) continue;
+    const amount = row.slice(label + 1).map(cellNumberString).find((value) => value !== "");
+    return amount ? Number(amount) : 0;
+  }
+  return 0;
+}
+
 function parseBillingSheet(matrix: SheetMatrix): {
   rows: ParsedBillingImportRow[];
   errors: BillingImportParseIssue[];
   projectNumber: string;
+  projectCost: number;
 } {
   if (!matrix.length) {
-    return { rows: [], errors: [{ excelRow: 0, message: "Excel sheet is empty" }], projectNumber: "" };
+    return { rows: [], errors: [{ excelRow: 0, message: "Excel sheet is empty" }], projectNumber: "", projectCost: 0 };
   }
   const headerIndex = matrix.findIndex((row) => mapColumns(row ?? []).size >= 3);
   if (headerIndex < 0) {
     return {
       rows: [],
       errors: [{ excelRow: 0, message: `No heading row found — it needs columns like ${BILLING_IMPORT_HEADERS.slice(0, 5).join(", ")}` }],
-      projectNumber: ""
+      projectNumber: "",
+      projectCost: 0
     };
   }
   const projectNumber =
@@ -311,7 +324,7 @@ function parseBillingSheet(matrix: SheetMatrix): {
     rows.push({ excelRow, form });
   }
 
-  return { rows, errors, projectNumber };
+  return { rows, errors, projectNumber, projectCost: titleProjectCost(matrix.slice(0, headerIndex)) };
 }
 
 function sheetMatrix(workbook: XLSX.WorkBook, name: string): SheetMatrix {
@@ -336,6 +349,8 @@ export function readBillingImportFile(file: ArrayBuffer): {
 export type BillingWorkbookSheet = {
   sheetName: string;
   projectNumber: string;
+  /** From "PROJECT COST:" in the title block — used when the project has to be added. */
+  projectCost: number;
   rows: ParsedBillingImportRow[];
   errors: BillingImportParseIssue[];
 };

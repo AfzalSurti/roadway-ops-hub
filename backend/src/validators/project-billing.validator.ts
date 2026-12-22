@@ -23,6 +23,13 @@ export const upsertBillingEntrySchema = z.object({
   gstReceived: numeric
 });
 
+/** A project found in a billing workbook: its number, the sheet's name for it and its cost. */
+export const registerProjectSchema = z.object({
+  projectNumber: z.string().trim().regex(/^GS[A-Z]{2}\d{4}[A-Z]$/i, "Enter a project number like GSAE2501R"),
+  name: z.string().trim().min(1, "Enter the project name").max(200),
+  projectCost: z.number().min(0).max(1e12)
+});
+
 export const bulkImportBillingEntriesSchema = z.object({
   rows: z.array(upsertBillingEntrySchema).min(1, "No rows to import")
 });

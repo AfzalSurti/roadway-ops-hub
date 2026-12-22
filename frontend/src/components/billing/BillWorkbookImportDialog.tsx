@@ -10,11 +10,12 @@ import { toast } from "sonner";
 
 type ProjectOption = { id: string; projectNumber: string | null; name: string };
 
-type SheetResult = { sheetName: string; added: number; skipped: number; messages: string[] };
+type SheetResult = { sheetName: string; projectAdded: boolean; added: number; skipped: number; messages: string[] };
 
 /**
  * Imports a workbook with one bill register per project (like the AE Details file) in one go. Each sheet goes
- * to the project whose number is in its title block; bills already in the system are skipped by RA bill number.
+ * to the project whose number is in its title block; a project not in the system yet is added first, with
+ * the sheet's name and project cost. Bills already in the system are skipped by RA bill number.
  */
 export function BillWorkbookImportDialog({
   open,
@@ -32,8 +33,8 @@ export function BillWorkbookImportDialog({
   const [results, setResults] = useState<SheetResult[] | null>(null);
 
   const byNumber = new Map(projects.map((p) => [(p.projectNumber ?? "").trim().toUpperCase(), p]));
-  const ready = sheets.filter((sheet) => byNumber.has(sheet.projectNumber) && sheet.rows.length > 0);
-  const billCount = ready.reduce((sum, sheet) => sum + sheet.rows.length, 0);
+  const billCount = sheets.reduce((sum, sheet) => sum + sheet.rows.length, 0);
+  const newCount = sheets.filter((sheet) => !byNumber.has(sheet.projectNumber)).length;
 
   const reset = () => {
     setFileName("");
@@ -46,15 +47,25 @@ export function BillWorkbookImportDialog({
     mutationFn: async () => {
       const done: SheetResult[] = [];
       // One project at a time, so a problem with one sheet doesn't stop the others.
-      for (const sheet of ready) {
-        const project = byNumber.get(sheet.projectNumber)!;
+      for (const sheet of sheets) {
+        let projectId = byNumber.get(sheet.projectNumber)?.id;
+        let projectAdded = false;
         try {
-          const result = await api.importProjectBillingEntries(
-            project.id,
-            sheet.rows.map((row) => billFormToPayload(row.form))
-          );
+          if (!projectId) {
+            const project = await api.registerBillingProject({
+              projectNumber: sheet.projectNumber,
+              name: sheet.sheetName.trim(),
+              projectCost: sheet.projectCost
+            });
+            projectId = project.id;
+            projectAdded = project.action !== "existing";
+          }
+          const result = sheet.rows.length
+            ? await api.importProjectBillingEntries(projectId, sheet.rows.map((row) => billFormToPayload(row.form)))
+            : { createdCount: 0, failedCount: 0, errors: [] };
           done.push({
             sheetName: sheet.sheetName,
+            projectAdded,
             added: result.createdCount,
             skipped: result.failedCount + sheet.errors.length,
             messages: [
@@ -65,6 +76,7 @@ export function BillWorkbookImportDialog({
         } catch (error) {
           done.push({
             sheetName: sheet.sheetName,
+            projectAdded,
             added: 0,
             skipped: sheet.rows.length,
             messages: [error instanceof Error ? error.message : "Import failed"]
@@ -76,10 +88,14 @@ export function BillWorkbookImportDialog({
     onSuccess: async (done) => {
       setResults(done);
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["billing-projects"] }),
         queryClient.invalidateQueries({ queryKey: ["billing-entries"] }),
         queryClient.invalidateQueries({ queryKey: ["sales-plan"] })
       ]);
-      toast.success(`${done.reduce((sum, r) => sum + r.added, 0)} bill(s) added`);
+      const projectsAdded = done.filter((r) => r.projectAdded).length;
+      toast.success(
+        `${done.reduce((sum, r) => sum + r.added, 0)} bill(s) added${projectsAdded ? `, ${projectsAdded} project(s) added` : ""}`
+      );
     }
   });
 
@@ -112,8 +128,9 @@ export function BillWorkbookImportDialog({
           <DialogTitle>Import all projects' bills</DialogTitle>
           <DialogDescription>
             For a workbook with one bill register per project (like the AE Details file). Each sheet goes to the project
-            whose number is in its title block. The Difference column and other extra columns are not imported, and bills
-            already in the system are skipped.
+            whose number is in its title block; a project not in the system yet is added first with the sheet's name and
+            project cost. The Difference column and other extra columns are not imported, and bills already in the system
+            are skipped.
           </DialogDescription>
         </DialogHeader>
 
@@ -131,7 +148,7 @@ export function BillWorkbookImportDialog({
             />
             {fileName ? (
               <span className="text-xs text-muted-foreground">
-                {fileName} · {sheets.length} project sheet(s) · {billCount} bill(s) ready
+                {fileName} · {sheets.length} project sheet(s) · {billCount} bill(s) · {newCount} new project(s)
               </span>
             ) : null}
           </div>
@@ -143,7 +160,8 @@ export function BillWorkbookImportDialog({
                   <tr>
                     <th className="sticky top-0 bg-muted p-2 text-left font-medium">Sheet</th>
                     <th className="sticky top-0 bg-muted p-2 text-left font-medium">Project No.</th>
-                    <th className="sticky top-0 bg-muted p-2 text-left font-medium">Project in the system</th>
+                    <th className="sticky top-0 bg-muted p-2 text-left font-medium">Project</th>
+                    <th className="sticky top-0 bg-muted p-2 text-right font-medium">Project Cost</th>
                     <th className="sticky top-0 bg-muted p-2 text-right font-medium">Bills</th>
                     <th className="sticky top-0 bg-muted p-2 text-left font-medium">{results ? "Result" : "Problems"}</th>
                   </tr>
@@ -157,13 +175,16 @@ export function BillWorkbookImportDialog({
                         <td className="p-2">{sheet.sheetName}</td>
                         <td className="p-2 whitespace-nowrap">{sheet.projectNumber}</td>
                         <td className="p-2">
-                          {project ? project.name : <span className="text-destructive">Not found — skipped</span>}
+                          {project ? project.name : <span className="text-primary">New — will be added as "{sheet.sheetName.trim()}"</span>}
+                        </td>
+                        <td className="p-2 text-right tabular-nums">
+                          {sheet.projectCost ? sheet.projectCost.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "—"}
                         </td>
                         <td className="p-2 text-right tabular-nums">{sheet.rows.length}</td>
                         <td className="p-2">
                           {result ? (
                             <>
-                              Added {result.added}
+                              {result.projectAdded ? "Project added · " : ""}Added {result.added}
                               {result.skipped ? `, skipped ${result.skipped}` : ""}
                               {result.messages.length ? (
                                 <ul className="mt-1 text-muted-foreground">
@@ -208,7 +229,7 @@ export function BillWorkbookImportDialog({
           </Button>
           <Button
             type="button"
-            disabled={billCount === 0 || importMutation.isPending || Boolean(results)}
+            disabled={sheets.length === 0 || importMutation.isPending || Boolean(results)}
             onClick={() => importMutation.mutate()}
           >
             {importMutation.isPending ? (
@@ -216,7 +237,7 @@ export function BillWorkbookImportDialog({
                 <Loader2 className="h-4 w-4 animate-spin mr-1" /> Importing…
               </>
             ) : (
-              `Import ${billCount} bill(s) into ${ready.length} project(s)`
+              `Import ${billCount} bill(s) into ${sheets.length} project(s)${newCount ? `, adding ${newCount} new` : ""}`
             )}
           </Button>
         </DialogFooter>
