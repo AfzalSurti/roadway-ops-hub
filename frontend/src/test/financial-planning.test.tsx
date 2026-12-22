@@ -9,9 +9,13 @@ import { api } from "@/lib/api";
 
 vi.mock("../../../backend/src/prisma/client", () => ({ prisma: {} }));
 
-const bill = (date: string | null, basicAmountClaimed: number) => ({ date: date ? new Date(`${date}T12:00:00.000Z`) : null, basicAmountClaimed });
+const bill = (date: string | null, basicAmountClaimed: number, basicAmountPassed = 0) => ({
+  date: date ? new Date(`${date}T12:00:00.000Z`) : null,
+  basicAmountClaimed,
+  basicAmountPassed
+});
 
-it("takes the sale up to date and each month's billing from the bills, by bill date", () => {
+it("takes the sale up to date and each month's billing from the bills' passed amount, by bill date", () => {
   const [row] = buildSalesPlanRows(
     [
       {
@@ -19,11 +23,11 @@ it("takes the sale up to date and each month's billing from the bills, by bill d
         projectNumber: "GSAE2501R",
         requisitionForm: { clientName: "MoRTH Adilabad", amountOfWorkOrder: "8,25,00,000", workOrderValue: "" },
         billingEntries: [
-          bill("2025-11-25", 300),
+          bill("2025-11-25", 350, 300),
           bill("2027-03-31", 183),
           bill(null, 0),
           bill("2027-04-01", 8),
-          bill("2027-04-30", 2),
+          bill("2027-04-30", 4, 2),
           bill("2028-03-31", 5),
           bill("2028-04-01", 999)
         ],

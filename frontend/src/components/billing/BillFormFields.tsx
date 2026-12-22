@@ -12,6 +12,8 @@ export type BillFormState = {
   creditAmount: string;
   creditGst: string;
   creditTotal: string;
+  /** Only in the form: TDS is worked out from it, it is not saved. Blank = TDS typed by hand. */
+  tdsPercent: string;
   tds: string;
   sdRetention: string;
   gstDeduction: string;
@@ -33,6 +35,7 @@ export const emptyBillForm: BillFormState = {
   creditAmount: "",
   creditGst: "",
   creditTotal: "",
+  tdsPercent: "",
   tds: "",
   sdRetention: "",
   gstDeduction: "",
@@ -49,7 +52,14 @@ function toDateInput(value: string | null) {
   return date.toISOString().slice(0, 10);
 }
 
-export function billFormFromEntry(entry: ProjectBillingEntry): BillFormState {
+/** The TDS % the bill was charged at, so changing the passed amount keeps the same rate. */
+function entryTdsPercent(entry: ProjectBillingEntry, fallback?: number) {
+  const base = entry.basicAmountPassed || entry.basicAmountClaimed;
+  if (entry.tds > 0 && base > 0) return String(Math.round((entry.tds / base) * 10000) / 100);
+  return fallback ? String(fallback) : "";
+}
+
+export function billFormFromEntry(entry: ProjectBillingEntry, fallbackTdsPercent?: number): BillFormState {
   return {
     date: toDateInput(entry.date),
     raBillNo: entry.raBillNo,
@@ -62,6 +72,7 @@ export function billFormFromEntry(entry: ProjectBillingEntry): BillFormState {
     creditAmount: entry.creditAmount ? String(entry.creditAmount) : "",
     creditGst: entry.creditGst ? String(entry.creditGst) : "",
     creditTotal: entry.creditTotal ? String(entry.creditTotal) : "",
+    tdsPercent: entryTdsPercent(entry, fallbackTdsPercent),
     tds: entry.tds ? String(entry.tds) : "",
     sdRetention: entry.sdRetention ? String(entry.sdRetention) : "",
     gstDeduction: entry.gstDeduction ? String(entry.gstDeduction) : "",
@@ -86,16 +97,17 @@ function round2(value: number) {
  *  - 18% GST, Total Amount: 18% of Basic Amount Passed (or Claimed if not yet passed), + that base.
  *  - Credit Amount / GST on Credit / Credit Total: when the client passes less than was claimed, the
  *    shortfall (Claimed − Passed) is billed as a credit note next cycle, with its own 18% GST.
+ *  - TDS: TDS % of Basic Amount Passed (or Claimed if not yet passed) — only when a TDS % is filled in.
  *  - Amount to be Received: Total Amount − TDS − SD/Retention − GST, all three of which are typed in
  *    directly (see below) — so this recomputes whenever any of those four inputs change.
  *  - Amt Hold: Amount to be Received − Chq. Amt — whatever wasn't paid out is sitting on hold.
- * Manual (no universal formula — contract/payment-specific): TDS, SD/Retention Money, GST (the
+ * Manual (no universal formula — contract/payment-specific): SD/Retention Money, GST (the
  * Payment Received figure), Chq. Amt, and GST Received.
  */
 const CLAIM_CALC_TRIGGERS = new Set<keyof BillFormState>(["basicAmountClaimed", "basicAmountPassed"]);
+const TDS_CALC_TRIGGERS = new Set<keyof BillFormState>([...CLAIM_CALC_TRIGGERS, "tdsPercent"]);
 const RECEIVE_CALC_TRIGGERS = new Set<keyof BillFormState>([
-  "basicAmountClaimed",
-  "basicAmountPassed",
+  ...TDS_CALC_TRIGGERS,
   "tds",
   "sdRetention",
   "gstDeduction"
@@ -127,6 +139,12 @@ export function applyAutoCalc(form: BillFormState, changedKey?: keyof BillFormSt
     } else {
       next = { ...next, creditAmount: "", creditGst: "", creditTotal: "" };
     }
+  }
+
+  if ((!changedKey || TDS_CALC_TRIGGERS.has(changedKey)) && next.tdsPercent.trim() !== "") {
+    const base = (Number(next.basicAmountPassed) || 0) || (Number(next.basicAmountClaimed) || 0);
+    const percent = Number(next.tdsPercent) || 0;
+    if (base > 0) next = { ...next, tds: String(round2((base * percent) / 100)) };
   }
 
   if (!changedKey || RECEIVE_CALC_TRIGGERS.has(changedKey)) {
@@ -208,7 +226,8 @@ const FIELD_GROUPS: Array<{
   {
     title: "Payment Received",
     fields: [
-      { key: "tds", label: "TDS", type: "number" },
+      { key: "tdsPercent", label: "TDS % (of Passed, or Claimed if not passed)", type: "number" },
+      { key: "tds", label: "TDS (Auto from %)", type: "number" },
       { key: "sdRetention", label: "SD / Retention Money", type: "number" },
       { key: "gstDeduction", label: "GST", type: "number" },
       { key: "amountToReceive", label: "Amount to be Received (Auto)", type: "number" },

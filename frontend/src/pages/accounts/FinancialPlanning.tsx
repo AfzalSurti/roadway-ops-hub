@@ -127,13 +127,13 @@ export default function AccountsFinancialPlanning() {
                   <th className="p-2 text-left font-medium">Client Name</th>
                   <th className="p-2 text-right font-medium">Project Cost (Fees)</th>
                   <th className="p-2 text-right font-medium">Upto Date Sale (31.03.{twoDigits(year)})</th>
+                  <th className="p-2 text-right font-medium">Total ({label})</th>
+                  <th className="p-2 text-right font-medium">Due</th>
                   {MONTHS.map((month, i) => (
                     <th key={month} className="p-2 text-right font-medium w-28">
                       {month}-{twoDigits(i < 9 ? year : year + 1)}
                     </th>
                   ))}
-                  <th className="p-2 text-right font-medium">Total ({label})</th>
-                  <th className="p-2 text-right font-medium">Due</th>
                 </tr>
               </thead>
               <tbody>
@@ -147,6 +147,10 @@ export default function AccountsFinancialPlanning() {
                       <td className="p-2 min-w-[12rem]">{row.clientName || "—"}</td>
                       <td className="p-2 text-right tabular-nums">{formatRupees(row.projectCost)}</td>
                       <td className="p-2 text-right tabular-nums">{formatRupees(row.uptoDateSale)}</td>
+                      <td className="p-2 text-right tabular-nums font-medium">{formatRupees(total)}</td>
+                      <td className={`p-2 text-right tabular-nums font-medium ${due < 0 ? "text-destructive" : ""}`}>
+                        {formatRupees(due)}
+                      </td>
                       {MONTHS.map((month, i) => (
                         <td key={month} className="p-1">
                           <input
@@ -163,10 +167,6 @@ export default function AccountsFinancialPlanning() {
                           ) : null}
                         </td>
                       ))}
-                      <td className="p-2 text-right tabular-nums font-medium">{formatRupees(total)}</td>
-                      <td className={`p-2 text-right tabular-nums font-medium ${due < 0 ? "text-destructive" : ""}`}>
-                        {formatRupees(due)}
-                      </td>
                     </tr>
                   );
                 })}
@@ -178,13 +178,13 @@ export default function AccountsFinancialPlanning() {
                   </td>
                   <td className="p-2 text-right tabular-nums">{formatRupees(grand.cost)}</td>
                   <td className="p-2 text-right tabular-nums">{formatRupees(grand.upto)}</td>
+                  <td className="p-2 text-right tabular-nums">{formatRupees(grand.total)}</td>
+                  <td className="p-2 text-right tabular-nums">{formatRupees(grand.due)}</td>
                   {grand.months.map((value, i) => (
                     <td key={i} className="p-2 text-right tabular-nums">
                       {formatRupees(value)}
                     </td>
                   ))}
-                  <td className="p-2 text-right tabular-nums">{formatRupees(grand.total)}</td>
-                  <td className="p-2 text-right tabular-nums">{formatRupees(grand.due)}</td>
                 </tr>
               </tfoot>
             </table>

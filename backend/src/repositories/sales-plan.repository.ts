@@ -9,7 +9,7 @@ export const salesPlanRepository = {
         id: true,
         projectNumber: true,
         requisitionForm: { select: { clientName: true, amountOfWorkOrder: true, workOrderValue: true } },
-        billingEntries: { select: { date: true, basicAmountClaimed: true } },
+        billingEntries: { select: { date: true, basicAmountClaimed: true, basicAmountPassed: true } },
         salesPlans: { where: { financialYear }, select: { amounts: true } }
       },
       orderBy: { projectNumber: "asc" }

@@ -19,7 +19,8 @@ function checkYear(financialYear: number) {
 
 /**
  * Financial Planning rows for the year starting 1 April `financialYear`. Nothing billed is typed in: the
- * sale up to date and each month's billing come from the bills' claimed amount (without GST), by bill date.
+ * sale up to date and each month's billing come from the bills' passed amount (without GST), by bill date. A bill the client has
+ * not passed yet counts at its claimed amount.
  */
 export function buildSalesPlanRows(projects: ProjectWithBills[], financialYear: number) {
   const start = Date.UTC(financialYear, 3, 1);
@@ -28,11 +29,12 @@ export function buildSalesPlanRows(projects: ProjectWithBills[], financialYear: 
     let uptoDateSale = 0;
     const billed = Array<number>(12).fill(0);
     for (const bill of project.billingEntries) {
+      const amount = bill.basicAmountPassed || bill.basicAmountClaimed;
       const time = bill.date?.getTime();
       // A bill with no date is an old one, so it counts as already billed.
-      if (time === undefined || time < start) uptoDateSale += bill.basicAmountClaimed;
+      if (time === undefined || time < start) uptoDateSale += amount;
       // April is month 3 of the calendar and the first of the financial year.
-      else if (time < end) billed[(bill.date!.getUTCMonth() + 9) % 12] += bill.basicAmountClaimed;
+      else if (time < end) billed[(bill.date!.getUTCMonth() + 9) % 12] += amount;
     }
     const saved = project.salesPlans[0]?.amounts ?? [];
     const form = project.requisitionForm!;

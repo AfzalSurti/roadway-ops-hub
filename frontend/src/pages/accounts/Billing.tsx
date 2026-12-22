@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { PageWrapper } from "@/components/PageWrapper";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,18 +22,53 @@ import {
   emptyBillForm,
   type BillFormState
 } from "@/components/billing/BillFormFields";
-import { BillToCard } from "@/components/billing/BillToCard";
-import { BillSetupDialog } from "@/components/billing/BillSetupDialog";
-import { BillSummaryDialog } from "@/components/billing/BillSummaryDialog";
-import { DetailedBillDialog } from "@/components/billing/DetailedBillDialog";
 import { BillImportDialog } from "@/components/billing/BillImportDialog";
+import { useDragScroll } from "@/hooks/useDragScroll";
 import { downloadBillingImportTemplate } from "@/lib/billing-import";
-import { Download, FileUp, Landmark, ListTree, Loader2, Plus, Settings2, Trash2 } from "lucide-react";
+import { Download, FileText, FileUp, Landmark, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 function money(value: number) {
   return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value || 0);
 }
+
+type AmountKey =
+  | "basicAmountClaimed"
+  | "basicAmountPassed"
+  | "gstAmount"
+  | "totalAmount"
+  | "creditAmount"
+  | "creditGst"
+  | "creditTotal"
+  | "tds"
+  | "sdRetention"
+  | "gstDeduction"
+  | "amountToReceive"
+  | "chequeAmount"
+  | "amountHold"
+  | "gstReceived";
+
+/** The amount columns, in table order; each one is also added up in the TOTAL row. */
+const AMOUNT_COLUMNS: Array<{ key: AmountKey; label: string }> = [
+  { key: "basicAmountClaimed", label: "Basic Amt Claimed" },
+  { key: "basicAmountPassed", label: "Basic Amt Passed" },
+  { key: "gstAmount", label: "18% GST" },
+  { key: "totalAmount", label: "Total Amount" },
+  { key: "creditAmount", label: "Credit Amt" },
+  { key: "creditGst", label: "GST on Credit" },
+  { key: "creditTotal", label: "Credit Total" },
+  { key: "tds", label: "TDS" },
+  { key: "sdRetention", label: "SD / Retention" },
+  { key: "gstDeduction", label: "GST (Ded.)" },
+  { key: "amountToReceive", label: "Amt to Receive" },
+  { key: "chequeAmount", label: "Chq. Amt" },
+  { key: "amountHold", label: "Amt Hold" },
+  { key: "gstReceived", label: "GST Received" }
+];
+
+/** Header and TOTAL cells stay in view while the table scrolls, so they need a solid background. */
+const stickyHead = "sticky top-0 z-10 bg-muted";
+const stickyFoot = "sticky bottom-0 z-10 bg-muted";
 
 function formatDate(value: string | null) {
   if (!value) return "No date";
@@ -51,10 +86,7 @@ export default function AccountsBillingLedger() {
   const [addForm, setAddForm] = useState<BillFormState>(emptyBillForm);
   const [editingBill, setEditingBill] = useState<ProjectBillingEntry | null>(null);
   const [editForm, setEditForm] = useState<BillFormState>(emptyBillForm);
-  const [showSetup, setShowSetup] = useState(false);
-  const [summaryBill, setSummaryBill] = useState<ProjectBillingEntry | null>(null);
-  /** The RA bill being made (entry: null) or changed; null = dialog closed. */
-  const [detailedBill, setDetailedBill] = useState<{ entry: ProjectBillingEntry | null } | null>(null);
+  const { ref: tableBox, ...dragScroll } = useDragScroll<HTMLDivElement>();
 
   const { data: eligibleProjects = [], isLoading: loadingProjects } = useQuery({
     queryKey: ["billing-projects"],
@@ -85,7 +117,8 @@ export default function AccountsBillingLedger() {
     enabled: Boolean(activeProjectId)
   });
 
-  const { data: contract = null, isSuccess: contractLoaded } = useQuery({
+  // Only for the TDS % a new bill starts with.
+  const { data: contract = null } = useQuery({
     queryKey: ["billing-contract", activeProjectId],
     queryFn: () => api.getBillingContract(activeProjectId),
     enabled: Boolean(activeProjectId)
@@ -128,17 +161,27 @@ export default function AccountsBillingLedger() {
   });
 
   const totals = useMemo(
-    () => ({
-      basicAmountClaimed: entries.reduce((s, e) => s + (e.basicAmountClaimed || 0), 0),
-      totalAmount: entries.reduce((s, e) => s + (e.totalAmount || 0), 0),
-      chequeAmount: entries.reduce((s, e) => s + (e.chequeAmount || 0), 0)
-    }),
+    () =>
+      Object.fromEntries(
+        AMOUNT_COLUMNS.map(({ key }) => [key, Math.round(entries.reduce((s, e) => s + (e[key] || 0), 0) * 100) / 100])
+      ) as Record<AmountKey, number>,
     [entries]
   );
 
   function openEdit(entry: ProjectBillingEntry) {
     setEditingBill(entry);
-    setEditForm(billFormFromEntry(entry));
+    setEditForm(billFormFromEntry(entry, contract?.tdsPercent));
+  }
+
+  function openAdd() {
+    setAddForm({ ...emptyBillForm, tdsPercent: contract?.tdsPercent ? String(contract.tdsPercent) : "" });
+    setShowAddBill(true);
+  }
+
+  function confirmDelete(entry: ProjectBillingEntry) {
+    if (window.confirm(`Delete ${entry.raBillNo || entry.billNo || "this bill"}? This can't be undone.`)) {
+      deleteMutation.mutate(entry.id);
+    }
   }
 
   return (
@@ -147,7 +190,7 @@ export default function AccountsBillingLedger() {
         <h1 className="page-title inline-flex items-center gap-2">
           <Landmark className="h-6 w-6" /> Billing
         </h1>
-        <p className="page-subtitle">Per-project RA bill ledger — claim, GST, and payment received breakdown.</p>
+        <p className="page-subtitle">Per-project bill ledger — claim, amount passed, GST, TDS and payment received.</p>
       </div>
 
       <div className="glass-panel p-4 mb-6">
@@ -187,14 +230,12 @@ export default function AccountsBillingLedger() {
             </div>
           </div>
 
-          {projectDetail ? <BillToCard key={projectDetail.project.id} project={projectDetail.project} /> : null}
-
           <div className="flex items-center justify-between mb-3">
             <div>
               <h2 className="text-base font-semibold">Bills</h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Click a bill to view or edit its full details.
-                {contractLoaded && !contract ? " Fill in Bill Setup once to make RA bills from staff and rates." : ""}
+                Click a bill to edit it — type the amount passed and GST, TDS and the rest are worked out again.
+                RA bills are made in the RA Bills section.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -216,29 +257,15 @@ export default function AccountsBillingLedger() {
                 <FileUp className="h-4 w-4" />
                 Import Excel
               </Button>
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setShowAddBill(true)}>
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={openAdd}>
                 <Plus className="h-4 w-4" />
                 Add Bill
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="gap-1.5"
-                disabled={!contractLoaded || loadingEntries}
-                onClick={() => setShowSetup(true)}
-              >
-                <Settings2 className="h-4 w-4" />
-                Bill Setup
-              </Button>
-              <Button
-                size="sm"
-                className="gap-1.5"
-                disabled={!contract || loadingEntries}
-                title={contract ? undefined : "Fill in the Bill Setup first"}
-                onClick={() => setDetailedBill({ entry: null })}
-              >
-                <Plus className="h-4 w-4" />
-                Make RA Bill
+              <Button size="sm" variant="outline" className="gap-1.5" asChild>
+                <Link to={`/accounts/ra-bills?project=${activeProjectId}`}>
+                  <FileText className="h-4 w-4" />
+                  RA Bills
+                </Link>
               </Button>
             </div>
           </div>
@@ -250,29 +277,28 @@ export default function AccountsBillingLedger() {
           ) : entries.length === 0 ? (
             <p className="text-sm text-muted-foreground py-8 text-center">No bills yet. Click "Add Bill" to begin.</p>
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-border/40">
-              <table className="w-full text-sm min-w-[1550px]">
-                <thead>
-                  <tr className="bg-secondary/30 text-muted-foreground">
-                    <th className="p-2.5 text-left font-medium">Date</th>
-                    <th className="p-2.5 text-left font-medium">RA Bill No.</th>
-                    <th className="p-2.5 text-left font-medium">Bill No.</th>
-                    <th className="p-2.5 text-left font-medium">Month</th>
-                    <th className="p-2.5 text-right font-medium">Basic Amt Claimed</th>
-                    <th className="p-2.5 text-right font-medium">Basic Amt Passed</th>
-                    <th className="p-2.5 text-right font-medium">18% GST</th>
-                    <th className="p-2.5 text-right font-medium">Total Amount</th>
-                    <th className="p-2.5 text-right font-medium">Credit Amt</th>
-                    <th className="p-2.5 text-right font-medium">GST on Credit</th>
-                    <th className="p-2.5 text-right font-medium">Credit Total</th>
-                    <th className="p-2.5 text-right font-medium">TDS</th>
-                    <th className="p-2.5 text-right font-medium">SD / Retention</th>
-                    <th className="p-2.5 text-right font-medium">GST (Ded.)</th>
-                    <th className="p-2.5 text-right font-medium">Amt to Receive</th>
-                    <th className="p-2.5 text-right font-medium">Chq. Amt</th>
-                    <th className="p-2.5 text-right font-medium">Amt Hold</th>
-                    <th className="p-2.5 text-right font-medium">GST Received</th>
-                    <th className="p-2.5 text-center font-medium">Status</th>
+            <div
+              ref={tableBox}
+              {...dragScroll}
+              className="max-h-[70vh] overflow-auto rounded-xl border border-border/40 cursor-grab active:cursor-grabbing"
+              title="Hold the mouse down and drag to move the table"
+            >
+              <table className="w-full text-sm min-w-[1600px]">
+                <thead className="text-muted-foreground">
+                  <tr>
+                    <th className={`${stickyHead} p-2.5 text-left font-medium`}>Date</th>
+                    <th className={`${stickyHead} p-2.5 text-left font-medium`}>RA Bill No.</th>
+                    <th className={`${stickyHead} p-2.5 text-left font-medium`}>Bill No.</th>
+                    <th className={`${stickyHead} p-2.5 text-left font-medium`}>Month</th>
+                    {AMOUNT_COLUMNS.map((column) => (
+                      <th key={column.key} className={`${stickyHead} p-2.5 text-right font-medium`}>
+                        {column.label}
+                      </th>
+                    ))}
+                    <th className={`${stickyHead} p-2.5 text-center font-medium`}>Status</th>
+                    <th className={`${stickyHead} p-2.5`}>
+                      <span className="sr-only">Delete</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -283,58 +309,52 @@ export default function AccountsBillingLedger() {
                       onClick={() => openEdit(entry)}
                     >
                       <td className="p-2.5 whitespace-nowrap">{formatDate(entry.date)}</td>
-                      <td className="p-2.5 whitespace-nowrap">
-                        {entry.raBillNo || "—"}
-                        {entry.isDetailed && contract ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="ml-2 h-6 gap-1 px-2 text-xs"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSummaryBill(entry);
-                            }}
-                          >
-                            <ListTree className="h-3.5 w-3.5" /> Summary
-                          </Button>
-                        ) : null}
-                      </td>
+                      <td className="p-2.5 whitespace-nowrap">{entry.raBillNo || "—"}</td>
                       <td className="p-2.5">{entry.billNo || "—"}</td>
                       <td className="p-2.5">{entry.month || "—"}</td>
-                      <td className="p-2.5 text-right tabular-nums">{money(entry.basicAmountClaimed)}</td>
-                      <td className="p-2.5 text-right tabular-nums">{money(entry.basicAmountPassed)}</td>
-                      <td className="p-2.5 text-right tabular-nums">{money(entry.gstAmount)}</td>
-                      <td className="p-2.5 text-right tabular-nums font-medium">{money(entry.totalAmount)}</td>
-                      <td className="p-2.5 text-right tabular-nums">{money(entry.creditAmount)}</td>
-                      <td className="p-2.5 text-right tabular-nums">{money(entry.creditGst)}</td>
-                      <td className="p-2.5 text-right tabular-nums">{money(entry.creditTotal)}</td>
-                      <td className="p-2.5 text-right tabular-nums">{money(entry.tds)}</td>
-                      <td className="p-2.5 text-right tabular-nums">{money(entry.sdRetention)}</td>
-                      <td className="p-2.5 text-right tabular-nums">{money(entry.gstDeduction)}</td>
-                      <td className="p-2.5 text-right tabular-nums">{money(entry.amountToReceive)}</td>
-                      <td className="p-2.5 text-right tabular-nums">{money(entry.chequeAmount)}</td>
-                      <td className="p-2.5 text-right tabular-nums">{money(entry.amountHold)}</td>
-                      <td className="p-2.5 text-right tabular-nums">{money(entry.gstReceived)}</td>
+                      {AMOUNT_COLUMNS.map((column) => (
+                        <td
+                          key={column.key}
+                          className={`p-2.5 text-right tabular-nums${column.key === "totalAmount" ? " font-medium" : ""}`}
+                        >
+                          {money(entry[column.key])}
+                        </td>
+                      ))}
                       <td className="p-2.5 text-center">
                         <Badge variant={entry.chequeAmount > 0 ? "default" : "secondary"}>
                           {entry.chequeAmount > 0 ? "Passed" : "Remaining"}
                         </Badge>
                       </td>
+                      <td className="p-2.5 text-center">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7 text-destructive hover:text-destructive"
+                          title="Delete bill"
+                          aria-label={`Delete ${entry.raBillNo || entry.billNo || "bill"}`}
+                          disabled={deleteMutation.isPending}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            confirmDelete(entry);
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-border/50 bg-secondary/30 font-semibold">
-                    <td className="p-2.5" colSpan={4}>
+                  <tr className="font-semibold">
+                    <td className={`${stickyFoot} p-2.5 border-t-2 border-border/50 whitespace-nowrap`} colSpan={4}>
                       TOTAL ({entries.length} bills)
                     </td>
-                    <td className="p-2.5 text-right tabular-nums">{money(totals.basicAmountClaimed)}</td>
-                    <td className="p-2.5" colSpan={2} />
-                    <td className="p-2.5 text-right tabular-nums">{money(totals.totalAmount)}</td>
-                    <td className="p-2.5" colSpan={3} />
-                    <td className="p-2.5" colSpan={4} />
-                    <td className="p-2.5 text-right tabular-nums">{money(totals.chequeAmount)}</td>
-                    <td className="p-2.5" colSpan={3} />
+                    {AMOUNT_COLUMNS.map((column) => (
+                      <td key={column.key} className={`${stickyFoot} p-2.5 border-t-2 border-border/50 text-right tabular-nums`}>
+                        {money(totals[column.key])}
+                      </td>
+                    ))}
+                    <td className={`${stickyFoot} p-2.5 border-t-2 border-border/50`} colSpan={2} />
                   </tr>
                 </tfoot>
               </table>
@@ -393,9 +413,7 @@ export default function AccountsBillingLedger() {
               variant="ghost"
               className="text-destructive hover:text-destructive gap-1.5"
               disabled={deleteMutation.isPending}
-              onClick={() => {
-                if (editingBill && window.confirm("Delete this bill?")) deleteMutation.mutate(editingBill.id);
-              }}
+              onClick={() => editingBill && confirmDelete(editingBill)}
             >
               <Trash2 className="h-4 w-4" />
               Delete
@@ -411,42 +429,6 @@ export default function AccountsBillingLedger() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {activeProjectId ? (
-        <BillSetupDialog
-          open={showSetup}
-          onOpenChange={setShowSetup}
-          projectId={activeProjectId}
-          contract={contract}
-          entries={entries}
-        />
-      ) : null}
-
-      {contract ? (
-        <DetailedBillDialog
-          open={Boolean(detailedBill)}
-          onOpenChange={(open) => !open && setDetailedBill(null)}
-          projectId={activeProjectId}
-          contract={contract}
-          entries={entries}
-          editing={detailedBill?.entry ?? null}
-          onSaved={refresh}
-        />
-      ) : null}
-
-      {summaryBill && contract ? (
-        <BillSummaryDialog
-          entry={summaryBill}
-          contract={contract}
-          entries={entries}
-          project={projectDetail?.project}
-          onClose={() => setSummaryBill(null)}
-          onEdit={() => {
-            setDetailedBill({ entry: summaryBill });
-            setSummaryBill(null);
-          }}
-        />
-      ) : null}
 
       {activeProjectId ? (
         <BillImportDialog

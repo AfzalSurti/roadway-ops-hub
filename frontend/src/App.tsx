@@ -56,6 +56,7 @@ import InfraBilling from "./pages/infra/Billing";
 import AccountsDashboard from "./pages/accounts/Dashboard";
 import AccountsFinancial from "./pages/accounts/Financial";
 import AccountsBillingLedger from "./pages/accounts/Billing";
+import AccountsRaBills from "./pages/accounts/RaBills";
 import AccountsFinancialPlanning from "./pages/accounts/FinancialPlanning";
 import AccountsStaffPlanning from "./pages/accounts/StaffPlanning";
 
@@ -209,6 +210,7 @@ function AppRoutes() {
         <Route path="dashboard" element={<AccountsDashboard />} />
         <Route path="financial" element={<AccountsFinancial />} />
         <Route path="billing" element={<AccountsBillingLedger />} />
+        <Route path="ra-bills" element={<AccountsRaBills />} />
         <Route path="financial-planning" element={<AccountsFinancialPlanning />} />
         <Route path="staff-planning" element={<AccountsStaffPlanning />} />
       </Route>
