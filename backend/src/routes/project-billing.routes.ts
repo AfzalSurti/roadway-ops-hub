@@ -6,7 +6,7 @@ import { validate } from "../middleware/validate.js";
 import { asyncHandler } from "../utils/async-handler.js";
 import {
   billingContractSchema,
-  billToSchema,
+  billDetailsSchema,
   bulkImportBillingEntriesSchema,
   detailedBillSchema,
   upsertBillingEntrySchema
@@ -38,7 +38,11 @@ projectBillingRouter.put(
   validate(billingContractSchema),
   asyncHandler(projectBillingController.saveContract)
 );
-projectBillingRouter.put("/project/:projectId/bill-to", validate(billToSchema), asyncHandler(projectBillingController.saveBillTo));
+projectBillingRouter.put(
+  "/project/:projectId/bill-details",
+  validate(billDetailsSchema),
+  asyncHandler(projectBillingController.saveBillDetails)
+);
 projectBillingRouter.post(
   "/project/:projectId/detailed",
   validate(detailedBillSchema),

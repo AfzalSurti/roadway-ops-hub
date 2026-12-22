@@ -280,7 +280,7 @@ export function BillSetupDialog({
             </select>
           </label>
           <label className="text-xs text-muted-foreground space-y-1">
-            <span>TDS % shown on the bill (blank = not shown)</span>
+            <span>TDS % (blank = none)</span>
             <input
               type="number"
               min="0"

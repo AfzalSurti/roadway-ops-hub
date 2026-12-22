@@ -104,14 +104,14 @@ describe("RA-02 (head-wise bill)", () => {
     await detailedBillService.createBill("p1", month(5));
   });
 
-  it("gives the same totals as the client's file", () => {
+  it("gives the client's totals, with GST and TDS rounded to paise only", () => {
     expect(db.entries[0]).toMatchObject({ basicAmountClaimed: 1414950 });
     expect(db.entries[1]).toMatchObject({
       basicAmountClaimed: 1423350,
-      gstAmount: 256204,
-      totalAmount: 1679554,
-      tds: 142340,
-      amountToReceive: 1537214
+      gstAmount: 256203,
+      totalAmount: 1679553,
+      tds: 142335,
+      amountToReceive: 1537218
     });
     expect(db.entries[1].lines).toHaveLength(24);
   });
@@ -181,8 +181,12 @@ describe("escalation and GST on each bill", () => {
     const rows = browser.escalationRows(total, entry)!;
     expect(rows.escalation.amount).toEqual({ previous: 838346.75, current: 332022.5, cumulative: 1170369.25 });
     expect(rows.grandTotal.amount).toEqual({ contract: 52424740, previous: 18072109.75, current: 3652247.5, cumulative: 21724357.25 });
-    expect(entry).toMatchObject({ basicAmountClaimed: 3652247.5, gstAmount: 657404, totalAmount: 4309652, tds: 365230 });
-    expect(browser.billTotals(db.contract, 3652247.5, "CGST_SGST")).toMatchObject({ gst: 657404, total: 4309652, tds: 365230 });
+    // SGST and CGST are each rounded to paise; IGST is one figure, as on the client's IGST bill.
+    expect(entry).toMatchObject({ basicAmountClaimed: 3652247.5, gstAmount: 657404.56, totalAmount: 4309652.06, tds: 365224.75 });
+    expect(browser.billTotals(db.contract, 3652247.5, "IGST")).toMatchObject({ gst: 657404.55, total: 4309652.05 });
+    // The client's IGST bill: 18% of 1,80,72,109.00 till last invoice and of 2,17,24,356.50 cumulative.
+    expect(browser.gstOn(18072109, "IGST").gst).toBe(3252979.62);
+    expect(browser.gstOn(21724356.5, "IGST").gst).toBe(3910384.17);
   });
 
   it("starts the next bill with all the escalation billed so far, and lets each bill pick its GST", async () => {
@@ -204,9 +208,9 @@ describe("RA-01 (percentage bill)", () => {
   it("gives the same totals as the client's proforma and tax invoice", async () => {
     await detailedBillService.saveContract("p1", percentage);
     await detailedBillService.createBill("p1", bill({ contractorCost: 1007009717, gstMode: "IGST" }));
-    expect(db.entries[0]).toMatchObject({ basicAmountClaimed: 4169020.23, gstAmount: 750423.64, totalAmount: 4919444 });
+    expect(db.entries[0]).toMatchObject({ basicAmountClaimed: 4169020.23, gstAmount: 750423.64, totalAmount: 4919443.87 });
     await detailedBillService.updateBill("b1", bill({ contractorCost: 1016347101, gstMode: "IGST" }));
-    expect(db.entries[0]).toMatchObject({ basicAmountClaimed: 4207677, gstAmount: 757381.86, totalAmount: 4965059, tds: 0 });
+    expect(db.entries[0]).toMatchObject({ basicAmountClaimed: 4207677, gstAmount: 757381.86, totalAmount: 4965058.86, tds: 0 });
   });
 
   it("takes off what was billed before", async () => {
@@ -216,6 +220,11 @@ describe("RA-01 (percentage bill)", () => {
     expect(db.entries.map((e) => e.basicAmountClaimed)).toEqual([3140, 2070]);
     await expect(detailedBillService.createBill("p1", bill({ contractorCost: 1500000 }))).rejects.toThrow("Nothing to bill");
   });
+});
+
+it("keeps paise in an item's amount instead of rounding to whole rupees", () => {
+  // Assistant Bridge Engineer on the client's bill: 43,875 x 14.73 MM.
+  expect(server.itemAmount(43875, 14.73)).toBe(646278.75);
 });
 
 it("previews in the browser exactly what the server saves", () => {

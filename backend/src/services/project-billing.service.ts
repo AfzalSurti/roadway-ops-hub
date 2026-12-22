@@ -65,11 +65,11 @@ export const projectBillingService = {
     return projectBillingRepository.listByProject(projectId);
   },
 
-  /** The "To," block printed on every bill of the project; blank goes back to the project's own details. */
-  async saveBillTo(projectId: string, billTo: string) {
+  /** The "To," block and our GST No. printed on every bill of the project; blank goes back to the project's own details. */
+  async saveBillDetails(projectId: string, { billTo, gstNumber }: { billTo: string; gstNumber: string }) {
     if (!(await projectRepository.findById(projectId))) throw notFound("Project not found");
-    await projectRepository.update(projectId, { billTo });
-    return { billTo };
+    await projectRepository.update(projectId, { billTo, billGstNumber: gstNumber });
+    return { billTo, gstNumber };
   },
 
   async create(projectId: string, payload: BillingEntryFields) {

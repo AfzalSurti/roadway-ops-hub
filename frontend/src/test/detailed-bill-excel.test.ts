@@ -35,7 +35,7 @@ const items = [
 ];
 
 describe("the bill as Excel", () => {
-  it("has the summary with Key and Sub-Professional under Remuneration, and every total", async () => {
+  it("has the client's summary: Key and Sub-Professional as separate rows, the taxes, and every total", async () => {
     await detailedBillService.saveContract("p1", { type: "HEAD_WISE", gstMode: "CGST_SGST", percentage: 0, openingAmount: 0, tdsPercent: 10, items } as any);
     await detailedBillService.createBill("p1", {
       date: "2021-09-01", raBillNo: "RA-02", billNo: "", month: "August 2021", contractorCost: 0,
@@ -47,12 +47,16 @@ describe("the bill as Excel", () => {
 
     const rows = XLSX.utils.sheet_to_json<any[]>(workbook.Sheets.Summary, { header: 1, defval: "" });
     const line = (label: string) => rows.find((r) => String(r[1]).trim() === label)?.slice(2);
-    expect(line("Remuneration for Local Professional Staff")).toEqual([6217500, 150000, 158400, 308400]);
-    expect(line("Key Professional Staff")).toEqual([5850000, 150000, 150000, 300000]);
+    expect(rows.slice(rows.findIndex((r) => r[0] === "S. No.") + 1).map((r) => r[0]).slice(0, 3)).toEqual(["I", "II", "III"]);
+    expect(line("Remuneration for Professional Staff")).toEqual([5850000, 150000, 150000, 300000]);
     expect(line("Sub-Professional Staff")).toEqual([367500, 0, 8400, 8400]);
+    expect(line("Office Rent")).toEqual([1512000, 18000, 18000, 36000]);
     expect(line("Total Cost (INR)")).toEqual([7729500, 168000, 176400, 344400]);
-    expect(line("Total with GST")?.[2]).toBe(db.entries[0].totalAmount);
-    expect(line("Net amount payable")?.[2]).toBe(db.entries[0].amountToReceive);
+    expect(rows.find((r) => r[0] === "TAXES AND DUTIES")).toBeTruthy();
+    expect(rows.find((r) => r[1] === "SGST @ 9%")?.[0]).toBe("ADD:-");
+    expect(line("Total Cost including Taxes(INR)")?.[2]).toBe(db.entries[0].totalAmount);
+    expect(rows.flat().join(" ")).not.toMatch(/TDS|Net amount/);
+    expect(rows.flat()).toEqual(expect.arrayContaining(["Consultant Name:", "For, M/s GEO DESIGNS AND RESEARCH PVT. LTD.", "Authorised Signatory"]));
 
     // The Summary's figures are formulas pointing at the detail sheets' totals, so the file stays live.
     const staff = XLSX.utils.sheet_to_json<any[]>(workbook.Sheets["Key & Sub-Prof Staff"], { header: 1, defval: "" });
@@ -61,8 +65,9 @@ describe("the bill as Excel", () => {
       "Sub Total - Sub-Professional Staff",
       "Total (Key Professional Staff + Sub-Professional Staff)"
     ]);
-    const remuneration = rows.findIndex((r) => String(r[1]) === "Remuneration for Local Professional Staff") + 1;
-    expect(workbook.Sheets.Summary[`E${remuneration}`].f).toMatch(/^'Key & Sub-Prof Staff'!J\d+$/);
+    const key = rows.findIndex((r) => String(r[1]) === "Remuneration for Professional Staff") + 1;
+    const keySubTotal = staff.findIndex((r) => r[0] === "Sub Total - Key Professional Staff") + 1;
+    expect(workbook.Sheets.Summary[`E${key}`].f).toBe(`'Key & Sub-Prof Staff'!J${keySubTotal}`);
   });
 
   it("adds escalation and a grand total, with GST worked out on the grand total", () => {
@@ -71,11 +76,12 @@ describe("the bill as Excel", () => {
     const rows = XLSX.utils.sheet_to_json<any[]>(sheet, { header: 1, defval: "" });
     const at = (label: string) => rows.findIndex((r) => String(r[1]) === label) + 1;
     const line = (label: string) => rows[at(label) - 1].slice(2);
-    expect(line("Add: Escalation as per Cl. 6.2")).toEqual(["", 5000, 17640, 22640]);
-    expect(line("Grand Total")).toEqual([7729500, 173000, 194040, 367040]);
-    expect(line("Add: IGST @ 18%")).toEqual(["", 31140, 34927.2, 66067.2]);
-    expect(sheet[`E${at("Add: IGST @ 18%")}`].f).toBe(`ROUND(E${at("Grand Total")}*18%,2)`);
-    expect(sheet[`E${at("Add: Escalation as per Cl. 6.2")}`].f).toBe(`ROUND(E${at("Total Cost (INR)")}*10%,2)`);
+    const startsWith = (label: string) => rows.findIndex((r) => String(r[0]) === label) + 1;
+    expect(rows[startsWith("ADD:-Escalation as per Cl. 6.2") - 1].slice(3)).toEqual([5000, 17640, 22640]);
+    expect(rows[startsWith("Grand Total") - 1].slice(2)).toEqual([7729500, 173000, 194040, 367040]);
+    expect(line("IGST @ 18%")).toEqual(["", 31140, 34927.2, 66067.2]);
+    expect(sheet[`E${at("IGST @ 18%")}`].f).toBe(`ROUND(E${startsWith("Grand Total")}*18%,2)`);
+    expect(sheet[`E${startsWith("ADD:-Escalation as per Cl. 6.2")}`].f).toBe(`ROUND(E${at("Total Cost (INR)")}*10%,2)`);
   });
 
   it("makes a percentage bill", () => {
@@ -83,6 +89,6 @@ describe("the bill as Excel", () => {
     const entry = { raBillNo: "RA-01", billNo: "GS25260248", contractorCost: 1016347101, basicAmountClaimed: 4207677, lines: [] } as any;
     const rows = XLSX.utils.sheet_to_json<any[]>(buildDetailedBillWorkbook({ entry, contract, previous: [] }).Sheets.Bill, { header: 1, defval: "" });
     expect(rows[0][0]).toBe("TAX INVOICE");
-    expect(rows.find((r) => r[1] === "Total with GST")?.[2]).toBe(4965059);
+    expect(rows.find((r) => r[1] === "Total with GST")?.[2]).toBe(4965058.86);
   });
 });

@@ -27,18 +27,23 @@ beforeEach(() => {
 });
 
 it("edits the name and address on the Billing page, starting from the project's details", async () => {
-  const save = vi.spyOn(api, "saveBillTo").mockResolvedValue({ billTo: "" });
-  show(<BillToCard project={project} />);
+  const save = vi.spyOn(api, "saveBillDetails").mockResolvedValue({ billTo: "", gstNumber: "" });
+  show(<BillToCard project={{ ...project, gstNumber: "24AADCG0367L1ZM" }} />);
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-  const box = screen.getByLabelText("Bill To name and address");
+  const box = screen.getByLabelText(/Bill To/);
   expect(box).toHaveValue("Executive Engineer\nR&B\nHyderabad");
+  const gst = screen.getByLabelText(/Our GST No/);
+  expect(gst).toHaveValue("24AADCG0367L1ZM");
   fireEvent.change(box, { target: { value: "The Chief Engineer\nHyderabad" } });
+  fireEvent.change(gst, { target: { value: "36AADCG0367L1ZX" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(save).toHaveBeenCalledWith("p1", "The Chief Engineer\nHyderabad"));
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith("p1", { billTo: "The Chief Engineer\nHyderabad", gstNumber: "36AADCG0367L1ZX" })
+  );
 });
 
 it("previews first, then saves a changed address before downloading; a failed save downloads nothing", async () => {
-  const save = vi.spyOn(api, "saveBillTo").mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ billTo: "" });
+  const save = vi.spyOn(api, "saveBillDetails").mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ billTo: "", gstNumber: "" });
   const download = vi.spyOn(pdf, "downloadDetailedBillPdf").mockImplementation(() => {});
   show(<BillSummaryDialog entry={entry} contract={contract} entries={[entry]} project={project} onClose={() => {}} onEdit={() => {}} />);
   fireEvent.click(screen.getByRole("button", { name: "Preview & Download" }));
@@ -52,15 +57,56 @@ it("previews first, then saves a changed address before downloading; a failed sa
   fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
   await waitFor(() => expect(download).toHaveBeenCalled());
   expect(download.mock.calls[0][0].project?.billTo).toBe("The Chief Engineer");
+  expect(save).toHaveBeenLastCalledWith("p1", { billTo: "The Chief Engineer", gstNumber: "" });
 });
 
-it("prints the saved address, line by line, in both the PDF and the Excel", () => {
-  const params = { entry, contract, previous: [], project: { ...project, billTo: "The Chief Engineer\nErrum Manzil" } };
+it("prints the saved address line by line, and the site's GST No., in both the PDF and the Excel", () => {
+  const params = {
+    entry,
+    contract,
+    previous: [],
+    project: { ...project, billTo: "The Chief Engineer\nErrum Manzil", gstNumber: "24AADCG0367L1ZM", billGstNumber: "36AADCG0367L1ZX" }
+  };
   const rows = XLSX.utils.sheet_to_json<any[]>(buildDetailedBillWorkbook(params).Sheets.Summary, { header: 1, defval: "" }).map((r) => r[0]);
   expect(rows.slice(rows.indexOf("To,") + 1, rows.indexOf("To,") + 3)).toEqual(["The Chief Engineer", "Errum Manzil"]);
   expect(rows).not.toContain("Executive Engineer");
+  expect(XLSX.utils.sheet_to_json<any[]>(buildDetailedBillWorkbook(params).Sheets.Summary, { header: 1, defval: "" }).flat()).toContain(
+    "GST No: 36AADCG0367L1ZX"
+  );
   const text = pdf.buildDetailedBillPdf(params).output();
+  expect(text).toContain("(GST No: 36AADCG0367L1ZX) Tj");
   expect(text).toContain("(The Chief Engineer) Tj");
   expect(text).toContain("(Errum Manzil) Tj");
   expect(text).not.toContain("Executive Engineer");
+});
+
+it("prints the client's bill format, with the MM totals on the detail pages", () => {
+  const two = {
+    ...contract,
+    gstMode: "IGST",
+    items: [
+      ...contract.items,
+      { id: "i1", head: "KEY_STAFF", description: "Bridge Engineer", name: "", rate: 43875, contractQty: 24, openingQty: 14.73 }
+    ]
+  };
+  const bill = { ...entry, gstMode: null, escalationPercent: 10, escalationPrevious: 838346.75, lines: [...entry.lines, { itemId: "i1", name: "", qty: 3, amount: 131625 }] };
+  const text = pdf.buildDetailedBillPdf({ entry: bill, contract: two, previous: [], project }).output();
+  for (const shown of [
+    "Project Name :-",
+    "Consultant Name:",
+    "TAXES AND DUTIES",
+    "ADD:-",
+    "IGST @ 18%",
+    "Total Cost including Taxes(INR)",
+    "Authorised Signatory",
+    // Till last invoice: 43,875 x 14.73 = 6,46,278.75, kept to the paise.
+    "6,46,278.75",
+    // MM totals of the Total row: contract 124, till last 14.73, this bill 13, cumulative 27.73.
+    "124.00",
+    "27.73"
+  ]) {
+    // The PDF escapes brackets inside its text.
+    expect(text).toContain(`(${shown.replace(/[()]/g, "\\$&")}) Tj`);
+  }
+  expect(text).not.toMatch(/\(Less: TDS|\(Net amount/);
 });

@@ -541,6 +541,8 @@ export type FinancialProjectSummary = {
   workOrderDate?: string | null;
   /** The "To," block printed on bills, one line per row; blank = made from the four fields below. */
   billTo?: string;
+  /** Our GST No. printed on bills; blank = gstNumber. */
+  billGstNumber?: string;
   billingName?: string;
   designation?: string;
   department?: string;

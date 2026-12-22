@@ -179,6 +179,8 @@ model Project {
   emdExpiryDate           DateTime?
   /// The "To," name and address printed on every bill; blank = taken from the requisition form.
   billTo                  String                  @default("")
+  /// Our GST No. printed on this project's bills (it differs by state); blank = the requisition form's.
+  billGstNumber           String                  @default("")
   requisitionForm         ProjectRequisitionForm?
   financialPlan           ProjectFinancialPlan?
   createdAt               DateTime                @default(now())

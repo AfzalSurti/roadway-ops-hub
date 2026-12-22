@@ -601,7 +601,7 @@ export default function AdminFinancial() {
       addressWithPincode: detail.project.addressWithPincode,
       nameOfWork: detail.project.nameOfWork,
       panTanNumber: detail.project.panTanNumber,
-      gstNumber: detail.project.gstNumber
+      gstNumber: detail.project.billGstNumber || detail.project.gstNumber
     });
   }
 

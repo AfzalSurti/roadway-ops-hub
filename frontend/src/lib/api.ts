@@ -1522,10 +1522,10 @@ export const api = {
     });
   },
 
-  saveBillTo(projectId: string, billTo: string) {
-    return request<{ billTo: string }>(`/project-billing/project/${projectId}/bill-to`, {
+  saveBillDetails(projectId: string, details: { billTo: string; gstNumber: string }) {
+    return request<{ billTo: string; gstNumber: string }>(`/project-billing/project/${projectId}/bill-details`, {
       method: "PUT",
-      body: JSON.stringify({ billTo })
+      body: JSON.stringify(details)
     });
   },
 

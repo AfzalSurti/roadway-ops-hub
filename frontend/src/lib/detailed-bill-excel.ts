@@ -1,12 +1,14 @@
 import XLSX from "xlsx-js-style";
 import type { BillingContract, BillingHead, FinancialProjectSummary, ProjectBillingEntry } from "@/lib/domain";
 import {
+  billGstNumber,
   billTotals,
   billToText,
   buildBillSummary,
   buildPercentageSummary,
   escalationRows,
   gstLines,
+  summaryRows,
   type BillFigures,
   type BillSummaryHead
 } from "@/lib/detailed-bill";
@@ -73,6 +75,11 @@ class BillSheet {
     this.height(Math.ceil((value.length * 1.1) / room));
   }
 
+  /** Tall enough for `text` in column `c`. */
+  fit(c: number, text: string) {
+    this.height(Math.ceil((text.length * 1.1) / this.widths[c]));
+  }
+
   height(lines: number) {
     this.heights[this.row] = { hpt: Math.max(this.heights[this.row]?.hpt ?? 16, lines * 13 + 3) };
   }
@@ -125,7 +132,7 @@ function writeHead(sheet: BillSheet, head: BillSummaryHead) {
       const c = FIRST_QTY + i * 2;
       const qty = Math.round(items.reduce((s, item) => s + item.qty[key], 0) * 1000) / 1000;
       sheet.put(c, qty, { ...TOTAL, format: QTY }, formula(col(c)));
-      sheet.put(c + 1, amount[key], TOTAL, formula(col(c + 1)));
+      sheet.put(c + 1, amount[key], { ...TOTAL, format: moneyFormat(amount[key]) }, formula(col(c + 1)));
     });
     return ++sheet.row;
   };
@@ -147,15 +154,15 @@ function writeHead(sheet: BillSheet, head: BillSummaryHead) {
       // Columns: E/F contract, G/H previous, I/J current, K/L cumulative, M/N balance.
       // "Previous" is the sum of earlier bills, each rounded on its own, so it stays a value.
       const formulas: Record<keyof BillFigures, [string?, string?]> = {
-        contract: [undefined, `ROUND(D${r}*E${r},0)`],
+        contract: [undefined, `ROUND(D${r}*E${r},2)`],
         previous: [],
-        current: [undefined, `ROUND(D${r}*I${r},0)`],
+        current: [undefined, `ROUND(D${r}*I${r},2)`],
         cumulative: [`G${r}+I${r}`, `H${r}+J${r}`],
         balance: [`E${r}-K${r}`, `F${r}-L${r}`]
       };
       FIGURES.forEach(([key], i) => {
         sheet.put(FIRST_QTY + i * 2, qty[key], { format: QTY }, formulas[key][0]);
-        sheet.put(FIRST_QTY + i * 2 + 1, amount[key], {}, formulas[key][1]);
+        sheet.put(FIRST_QTY + i * 2 + 1, amount[key], { format: moneyFormat(amount[key]) }, formulas[key][1]);
       });
       sheet.row++;
     });
@@ -174,41 +181,46 @@ function writeHead(sheet: BillSheet, head: BillSummaryHead) {
   return { total, groupRows };
 }
 
-/** The top of the bill: invoice title, numbers, client and work. */
+const CONSULTANT = "For, M/s GEO DESIGNS AND RESEARCH PVT. LTD.";
+
+/** The top of the bill, as on the client's format: title, invoice no. and date, client, work and period. */
 function writeBillTop(sheet: BillSheet, last: number, { entry, project }: BillExcelParams) {
-  const text = (value: string, style: Style = { box: false }) => {
-    sheet.band(0, last, value, style);
-    sheet.row++;
-  };
-  text(entry.billNo ? "TAX INVOICE" : "PROFORMA INVOICE", { box: false, bold: true, align: "center", size: 14 });
-  sheet.row++;
+  const plain: Style = { box: false, bold: true };
+  sheet.band(0, last, entry.billNo ? "TAX INVOICE" : "PROFORMA INVOICE", { ...plain, align: "center", size: 14 });
+  sheet.row += 2;
   const date = entry.date ? new Date(entry.date).toLocaleDateString("en-GB").replace(/\//g, ".") : "-";
-  text([entry.billNo && `Bill No.: ${entry.billNo}`, entry.raBillNo, `Date: ${date}`].filter(Boolean).join("     "), { box: false, bold: true });
-  text("To,", { box: false, bold: true });
+  sheet.band(0, last - 1, [entry.billNo && `Bill No.: ${entry.billNo}`, entry.raBillNo].filter(Boolean).join("     "), plain);
+  sheet.put(last, `Date: ${date}`, { ...plain, align: "right" });
+  sheet.row += 2;
+  sheet.band(0, last, "To,", plain);
+  sheet.row++;
   for (const value of billToText(project).split("\n")) {
-    if (value.trim()) text(value);
+    if (!value.trim()) continue;
+    sheet.band(0, last, value, plain);
+    sheet.row++;
   }
   sheet.row++;
   for (const [label, value] of [
-    ["Name of Work", project?.nameOfWork || project?.name],
-    ["Work Order No.", project?.workOrderNumber],
+    ["Project Name :-", project?.nameOfWork || project?.name],
+    ["Work Order No. :", project?.workOrderNumber],
+    ["Consultant Name:", CONSULTANT],
     ["Billing Period", entry.month]
   ]) {
-    if (value?.trim()) text(`${label}: ${value}`, { box: false, bold: true });
+    if (!value?.trim()) continue;
+    sheet.put(0, label, plain);
+    sheet.band(1, last, value, plain);
+    sheet.fit(0, label);
+    sheet.row++;
   }
-  sheet.row++;
 }
 
+/** PAN and our GST No. as the last row of the bill's box, then the signature. */
 function writeBillFoot(sheet: BillSheet, last: number, project?: FinancialProjectSummary) {
-  for (const value of [
-    "",
-    `PAN No: ${project?.panTanNumber || "-"}     GST No: ${project?.gstNumber || "-"}`,
-    "",
-    "Geo Designs & Research Pvt. Ltd.",
-    "",
-    "",
-    "[Authorized Signatory]"
-  ]) {
+  const middle = Math.floor(last / 2);
+  sheet.band(0, middle, `PAN No: ${project?.panTanNumber || "-"}`, { bold: true });
+  sheet.band(middle + 1, last, `GST No: ${billGstNumber(project) || "-"}`, { bold: true, align: "right" });
+  sheet.row += 2;
+  for (const value of [CONSULTANT, "", "", "", "Authorised Signatory"]) {
     sheet.band(0, last, value, { box: false, bold: true });
     sheet.row++;
   }
@@ -216,7 +228,8 @@ function writeBillFoot(sheet: BillSheet, last: number, project?: FinancialProjec
 
 /**
  * GST, total with GST, and (for this bill's column only) TDS and the net amount, under the claim on
- * Excel row `basicRow`. `columns` pairs each column with the claim in it.
+ * Excel row `basicRow`. `columns` pairs each column with the claim in it. `clientFormat`: as on the
+ * client's head-wise bill — under "TAXES AND DUTIES", ending at the total including taxes, with no TDS.
  */
 function writeTaxes(
   sheet: BillSheet,
@@ -225,35 +238,43 @@ function writeTaxes(
   basicRow: number,
   columns: Array<[number, number]>,
   last: number,
-  billColumn: number
+  billColumn: number,
+  clientFormat = false
 ) {
-  const row = (label: string, cells: Array<[number, number, string]>, bold = false) => {
-    for (let c = 0; c <= last; c++) sheet.put(c, c === 1 ? label : "", { bold });
-    for (const [c, value, formula] of cells) sheet.put(c, value, { bold, format: moneyFormat(value) }, formula);
+  const row = (label: string, cells: Array<[number, number, string]>, bold = false, first = "") => {
+    for (let c = 0; c <= last; c++) sheet.put(c, c === 1 ? label : c === 0 ? first : "", { bold });
+    for (const [c, value, formula] of cells) sheet.put(c, value, { bold, format: clientFormat ? PAISE : moneyFormat(value) }, formula);
     return ++sheet.row;
   };
+  if (clientFormat) {
+    sheet.band(0, 1, "TAXES AND DUTIES", { bold: true });
+    for (let c = 2; c <= last; c++) sheet.put(c, "");
+    sheet.row++;
+  }
   const totals = columns.map(([c, basic]) => ({ c, letter: col(c), ...billTotals(contract, basic, gstMode) }));
   const firstTax = sheet.row + 1;
   gstLines(gstMode, 0).forEach(({ label }, i) =>
     row(
-      `Add: ${label}`,
+      clientFormat ? label : `Add: ${label}`,
       totals.map((t) => [
         t.c,
         gstLines(gstMode, t.gst)[i].amount,
-        gstMode === "IGST" ? `ROUND(${t.letter}${basicRow}*18%,2)` : `ROUND(${t.letter}${basicRow}*9%,0)`
-      ])
+        `ROUND(${t.letter}${basicRow}*${gstMode === "IGST" ? 18 : 9}%,2)`
+      ]),
+      false,
+      clientFormat && i === 0 ? "ADD:-" : ""
     )
   );
   const lastTax = sheet.row;
   const withGst = row(
-    "Total with GST",
-    totals.map((t) => [t.c, t.total, `ROUND(${t.letter}${basicRow}+SUM(${t.letter}${firstTax}:${t.letter}${lastTax}),0)`]),
+    clientFormat ? "Total Cost including Taxes(INR)" : "Total with GST",
+    totals.map((t) => [t.c, t.total, `ROUND(${t.letter}${basicRow}+SUM(${t.letter}${firstTax}:${t.letter}${lastTax}),2)`]),
     true
   );
   const bill = totals.find((t) => t.c === billColumn);
-  if (bill && bill.tds > 0) {
+  if (!clientFormat && bill && bill.tds > 0) {
     const tds = row(`Less: TDS @ ${contract.tdsPercent}% (before GST)`, [
-      [bill.c, bill.tds, `ROUNDUP(ROUND(${bill.letter}${basicRow}*${contract.tdsPercent}%,4),-1)`]
+      [bill.c, bill.tds, `ROUND(${bill.letter}${basicRow}*${contract.tdsPercent}%,2)`]
     ]);
     row("Net amount payable", [[bill.c, bill.net, `${bill.letter}${withGst}-${bill.letter}${tds}`]], true);
   }
@@ -262,7 +283,7 @@ function writeTaxes(
 function percentageWorkbook(params: BillExcelParams) {
   const { entry, contract, previous, project } = params;
   const p = buildPercentageSummary(contract, previous, entry.contractorCost);
-  const sheet = new BillSheet([8, 70, 24]);
+  const sheet = new BillSheet([16, 62, 24]);
   writeBillTop(sheet, 2, params);
   ["Sr No.", "Description", "Amount (Rs)"].forEach((text, c) => sheet.put(c, text, HEADING));
   sheet.row++;
@@ -314,12 +335,12 @@ export function buildDetailedBillWorkbook(params: BillExcelParams) {
     details.push([sheetName, sheet.finish()]);
   }
 
-  const summary = new BillSheet([8, 52, 20, 20, 20, 22]);
+  const summary = new BillSheet([16, 46, 20, 20, 20, 22]);
   writeBillTop(summary, 5, params);
   [
     "S. No.",
     "Description",
-    "As per Contract (Rs)",
+    "As per Contract (Rs.)",
     "Claim Till Last Invoice (Rs)",
     "This Invoice Claim (Rs)",
     "Cumulative Amount Claimed (Rs)"
@@ -327,23 +348,20 @@ export function buildDetailedBillWorkbook(params: BillExcelParams) {
   summary.height(2);
   summary.row++;
   const columns = FIGURES.slice(0, 4).map(([key]) => key);
-  const headRows: number[] = [];
-  for (const head of heads) {
+  // One row per group, as on the client's bill: Key and Sub-Professional staff are separate rows.
+  const rows = summaryRows(heads).map(({ no, head, group, index }) => {
     const { sheetName, total: totalAt, groupRows } = places.get(head.no)!;
-    const write = (no: string, label: string, amount: BillFigures, at: number, style: Style) => {
-      summary.put(0, no, { ...style, align: "center" });
-      summary.put(1, label, style);
-      columns.forEach((key, i) => summary.put(i + 2, amount[key], style, `'${sheetName}'!${col(FIRST_QTY + i * 2 + 1)}${at}`));
-      return ++summary.row;
-    };
-    // Remuneration shows its Key and Sub-Professional totals under it, as on the client's bill.
-    const hasGroups = head.groups.length > 1;
-    headRows.push(write(`${head.no}.`, head.title, head.amount, totalAt, { bold: hasGroups }));
-    if (hasGroups) head.groups.forEach((g, i) => write("", `      ${g.label}`, g.amount, groupRows[i], { italic: true }));
-  }
+    const at = head.groups.length > 1 ? groupRows[index] : totalAt;
+    summary.put(0, no, { align: "center" });
+    summary.put(1, group.title);
+    columns.forEach((key, i) =>
+      summary.put(i + 2, group.amount[key], { format: PAISE }, `'${sheetName}'!${col(FIRST_QTY + i * 2 + 1)}${at}`)
+    );
+    return ++summary.row;
+  });
   summary.put(0, "", TOTAL);
   summary.put(1, "Total Cost (INR)", { ...TOTAL, align: "left" });
-  columns.forEach((key, i) => summary.put(i + 2, total[key], TOTAL, headRows.map((r) => `${col(i + 2)}${r}`).join("+")));
+  columns.forEach((key, i) => summary.put(i + 2, total[key], { ...TOTAL, format: PAISE }, rows.map((r) => `${col(i + 2)}${r}`).join("+")));
   summary.row++;
   const totalRow = summary.row;
 
@@ -353,21 +371,15 @@ export function buildDetailedBillWorkbook(params: BillExcelParams) {
     const at = totalRow + 1;
     // Till last invoice is typed in; the rest stay formulas, so changing either in Excel updates the bill.
     const formulas = { previous: undefined, current: `ROUND(E${totalRow}*${entry.escalationPercent}%,2)`, cumulative: `D${at}+E${at}` };
-    summary.put(0, "");
-    summary.put(1, escalation.label);
-    summary.height(Math.ceil((escalation.label.length * 1.1) / 52));
-    summary.put(2, "");
-    (["previous", "current", "cumulative"] as const).forEach((key, i) => {
-      const value = escalation.amount[key] ?? 0;
-      summary.put(i + 3, value, { format: moneyFormat(value) }, formulas[key]);
-    });
+    summary.band(0, 2, escalation.label.replace(/^Add: /, "ADD:-"));
+    (["previous", "current", "cumulative"] as const).forEach((key, i) =>
+      summary.put(i + 3, escalation.amount[key] ?? 0, { format: PAISE }, formulas[key])
+    );
     summary.row++;
-    summary.put(0, "", TOTAL);
-    summary.put(1, grandTotal.label, { ...TOTAL, align: "left" });
+    summary.band(0, 1, grandTotal.label, { ...TOTAL, align: "left" });
     columns.forEach((key, i) => {
-      const value = grandTotal.amount[key] ?? 0;
       const c = col(i + 2);
-      summary.put(i + 2, value, { ...TOTAL, format: moneyFormat(value) }, key === "contract" ? `${c}${totalRow}` : `${c}${totalRow}+${c}${at}`);
+      summary.put(i + 2, grandTotal.amount[key] ?? 0, { ...TOTAL, format: PAISE }, key === "contract" ? `${c}${totalRow}` : `${c}${totalRow}+${c}${at}`);
     });
     summary.row++;
   }
@@ -379,7 +391,8 @@ export function buildDetailedBillWorkbook(params: BillExcelParams) {
     summary.row,
     [[3, claim.previous], [4, claim.current], [5, claim.cumulative]],
     5,
-    4
+    4,
+    true
   );
   writeBillFoot(summary, 5, project);
 

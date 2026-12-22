@@ -65,7 +65,7 @@ export const billingContractSchema = z.object({
     .max(300)
 });
 
-export const billToSchema = z.object({ billTo: z.string().trim().max(1000) });
+export const billDetailsSchema = z.object({ billTo: z.string().trim().max(1000), gstNumber: z.string().trim().max(30) });
 
 export const detailedBillSchema = z.object({
   date: z
