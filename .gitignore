@@ -31,3 +31,9 @@ dev.db-wal
 # Generated / local-only artifacts
 *.timestamp-*.mjs
 dev.db.backup-*
+
+# Private billing workbooks (IE/TPI/PMC/RS/IR Details etc.) - never commit; upload them through the website
+/*.xlsx
+/*.xls
+/*.xlsm
+~$*
