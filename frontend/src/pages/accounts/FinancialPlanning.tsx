@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarRange, Loader2, Save } from "lucide-react";
+import { CalendarRange, Loader2, Pencil, Save } from "lucide-react";
 import { toast } from "sonner";
 import { PageWrapper } from "@/components/PageWrapper";
 import { ProjectFilterBar, useProjectFilters } from "@/components/ProjectBrowser";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
 import { formatRupees } from "@/lib/detailed-bill";
 import type { SalesPlanRow } from "@/lib/domain";
@@ -14,6 +16,7 @@ const twoDigits = (year: number) => String(year).slice(2);
 /** The financial year a date is in, by the year it starts in: Dec 2026 is in 2026-27. */
 const yearOf = (date: Date) => (date.getMonth() >= 3 ? date.getFullYear() : date.getFullYear() - 1);
 const sum = (values: number[]) => Math.round(values.reduce((s, v) => s + v, 0) * 100) / 100;
+const monthLabel = (year: number, i: number) => `${MONTHS[i]}-${twoDigits(i < 9 ? year : year + 1)}`;
 
 /** A row's totals with the plan as typed: Total for the year, and Due = cost - sale up to date - this year's total. */
 function totalsOf(row: SalesPlanRow, planned: number[]) {
@@ -21,12 +24,29 @@ function totalsOf(row: SalesPlanRow, planned: number[]) {
   return { total, due: Math.round((row.projectCost - row.uptoDateSale - total) * 100) / 100 };
 }
 
+function formatDate(value: string | null) {
+  if (!value) return "No date";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "No date";
+  return date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+/** Sticky left columns: they stay in view while the months slide. Widths are fixed so the offsets line up. */
+const STICKY = ["sticky left-0 w-12 min-w-12", "sticky left-12 w-36 min-w-36", "sticky left-48 w-56 min-w-56"];
+
 /** Sales plan for a financial year: what each project has billed so far comes from its bills; only the months' plan is typed. */
 export default function AccountsFinancialPlanning() {
   const queryClient = useQueryClient();
   const [year, setYear] = useState(() => yearOf(new Date()));
   /** Months being typed, by project; saved with Save Plan. */
   const [drafts, setDrafts] = useState<Record<string, string[]>>({});
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+
+  // Drag the table sideways with the mouse to slide through the months.
+  const scroller = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; left: number } | null>(null);
+  const dragged = useRef(false);
 
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["sales-plan", year],
@@ -34,9 +54,15 @@ export default function AccountsFinancialPlanning() {
   });
 
   const plannedOf = (row: SalesPlanRow) => drafts[row.projectId]?.map((v) => Number(v) || 0) ?? row.planned;
-  const filters = useProjectFilters(rows, (row) => row.projectNumber, (row) => `${row.projectNumber} ${row.clientName}`);
+  const filters = useProjectFilters(
+    rows,
+    (row) => row.projectNumber,
+    (row) => `${row.projectNumber} ${row.clientName} ${row.projectName ?? ""}`
+  );
   const shown = filters.filtered;
   const changed = rows.filter((row) => drafts[row.projectId] && plannedOf(row).some((v, i) => v !== row.planned[i]));
+  const openRow = rows.find((row) => row.projectId === openId) ?? null;
+  const editRow = rows.find((row) => row.projectId === editId) ?? null;
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -55,6 +81,16 @@ export default function AccountsFinancialPlanning() {
       const months = prev[row.projectId] ?? row.planned.map((v) => (v ? String(v) : ""));
       return { ...prev, [row.projectId]: months.map((v, i) => (i === month ? value : v)) };
     });
+
+  /** After the Edit form saves a project, its months come from the server again. */
+  const onEdited = async (projectId: string) => {
+    setDrafts((prev) => {
+      const next = { ...prev };
+      delete next[projectId];
+      return next;
+    });
+    await queryClient.invalidateQueries({ queryKey: ["sales-plan", year] });
+  };
 
   const label = `${year}-${twoDigits(year + 1)}`;
   const grand = shown.reduce(
@@ -105,7 +141,8 @@ export default function AccountsFinancialPlanning() {
           </select>
         </label>
         <p className="text-xs text-muted-foreground mr-auto">
-          Amounts are without GST. Under each month is what was actually billed in it.
+          Amounts are without GST. Under each month is what was actually billed in it. Click a project to see all its details;
+          drag the table sideways to slide through the months.
         </p>
         <Button className="gap-1.5" disabled={!changed.length || saveMutation.isPending} onClick={() => saveMutation.mutate()}>
           {saveMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -113,7 +150,7 @@ export default function AccountsFinancialPlanning() {
         </Button>
       </div>
 
-      <ProjectFilterBar filters={filters} total={rows.length} placeholder="Search project number or client..." />
+      <ProjectFilterBar filters={filters} total={rows.length} placeholder="Search project number, name or client..." />
 
       <div className="glass-panel p-4">
         {isLoading ? (
@@ -125,20 +162,38 @@ export default function AccountsFinancialPlanning() {
         ) : shown.length === 0 ? (
           <p className="text-sm text-muted-foreground py-8 text-center">No projects match these filters.</p>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-border/40">
-            <table className="w-full text-sm min-w-[2100px]">
-              <thead>
-                <tr className="bg-secondary/30 text-muted-foreground text-xs">
-                  <th className="p-2 text-left font-medium">Sr. No.</th>
-                  <th className="p-2 text-left font-medium">Project No.</th>
-                  <th className="p-2 text-left font-medium">Client Name</th>
-                  <th className="p-2 text-right font-medium">Project Cost (Fees)</th>
-                  <th className="p-2 text-right font-medium">Upto Date Sale (31.03.{twoDigits(year)})</th>
-                  <th className="p-2 text-right font-medium">Due</th>
-                  <th className="p-2 text-right font-medium">Total ({label})</th>
+          // Its own height, so the sideways scrollbar is always on screen, not below the last project.
+          <div
+            ref={scroller}
+            className="overflow-auto max-h-[calc(100vh-12rem)] rounded-xl border border-border/40 cursor-grab active:cursor-grabbing"
+            onMouseDown={(e) => {
+              if (e.button !== 0 || (e.target as HTMLElement).closest("input,button,a,select")) return;
+              e.preventDefault();
+              drag.current = { x: e.clientX, left: scroller.current?.scrollLeft ?? 0 };
+              dragged.current = false;
+            }}
+            onMouseMove={(e) => {
+              if (!drag.current || !scroller.current) return;
+              const dx = e.clientX - drag.current.x;
+              if (Math.abs(dx) > 5) dragged.current = true;
+              if (dragged.current) scroller.current.scrollLeft = drag.current.left - dx;
+            }}
+            onMouseUp={() => (drag.current = null)}
+            onMouseLeave={() => (drag.current = null)}
+          >
+            <table className="w-full text-sm min-w-[2200px] border-separate border-spacing-0">
+              <thead className="sticky top-0 z-20">
+                <tr className="text-muted-foreground text-xs">
+                  <th className={`${STICKY[0]} z-30 bg-card p-2 text-left font-medium`}>Sr. No.</th>
+                  <th className={`${STICKY[1]} z-30 bg-card p-2 text-left font-medium`}>Project No.</th>
+                  <th className={`${STICKY[2]} z-30 bg-card p-2 text-left font-medium border-r border-border/40`}>Client Name</th>
+                  <th className="bg-card p-2 text-right font-medium">Project Cost (Fees)</th>
+                  <th className="bg-card p-2 text-right font-medium">Upto Date Sale (31.03.{twoDigits(year)})</th>
+                  <th className="bg-card p-2 text-right font-medium">Due</th>
+                  <th className="bg-card p-2 text-right font-medium">Total ({label})</th>
                   {MONTHS.map((month, i) => (
-                    <th key={month} className="p-2 text-right font-medium w-28">
-                      {month}-{twoDigits(i < 9 ? year : year + 1)}
+                    <th key={month} className="bg-card p-2 text-right font-medium w-28">
+                      {monthLabel(year, i)}
                     </th>
                   ))}
                 </tr>
@@ -148,18 +203,42 @@ export default function AccountsFinancialPlanning() {
                   const planned = plannedOf(row);
                   const { total, due } = totalsOf(row, planned);
                   return (
-                    <tr key={row.projectId} className="border-t border-border/20 align-top">
-                      <td className="p-2">{index + 1}</td>
-                      <td className="p-2 whitespace-nowrap">{row.projectNumber}</td>
-                      <td className="p-2 min-w-[12rem]">{row.clientName || "—"}</td>
-                      <td className="p-2 text-right tabular-nums">{formatRupees(row.projectCost)}</td>
-                      <td className="p-2 text-right tabular-nums">{formatRupees(row.uptoDateSale)}</td>
-                      <td className={`p-2 text-right tabular-nums font-medium ${due < 0 ? "text-destructive" : ""}`}>
+                    <tr
+                      key={row.projectId}
+                      className="align-top hover:[&>td]:bg-secondary cursor-pointer"
+                      onClick={(e) => {
+                        if (dragged.current || (e.target as HTMLElement).closest("input,button")) return;
+                        setOpenId(row.projectId);
+                      }}
+                    >
+                      <td className={`${STICKY[0]} z-10 bg-card border-t border-border/20 p-2`}>{index + 1}</td>
+                      <td className={`${STICKY[1]} z-10 bg-card border-t border-border/20 p-2 whitespace-nowrap`}>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="font-medium text-primary underline-offset-2 hover:underline">{row.projectNumber}</span>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7"
+                            aria-label={`Edit ${row.projectNumber}`}
+                            title="Edit client, cost and plan"
+                            onClick={() => setEditId(row.projectId)}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                        </span>
+                      </td>
+                      <td className={`${STICKY[2]} z-10 bg-card border-t border-r border-border/20 p-2`}>
+                        <span className="block">{row.clientName || "—"}</span>
+                        {row.projectName ? <span className="block text-xs text-muted-foreground truncate">{row.projectName}</span> : null}
+                      </td>
+                      <td className="border-t border-border/20 p-2 text-right tabular-nums">{formatRupees(row.projectCost)}</td>
+                      <td className="border-t border-border/20 p-2 text-right tabular-nums">{formatRupees(row.uptoDateSale)}</td>
+                      <td className={`border-t border-border/20 p-2 text-right tabular-nums font-medium ${due < 0 ? "text-destructive" : ""}`}>
                         {formatRupees(due)}
                       </td>
-                      <td className="p-2 text-right tabular-nums font-medium">{formatRupees(total)}</td>
+                      <td className="border-t border-border/20 p-2 text-right tabular-nums font-medium">{formatRupees(total)}</td>
                       {MONTHS.map((month, i) => (
-                        <td key={month} className="p-1">
+                        <td key={month} className="border-t border-border/20 p-1">
                           <input
                             type="number"
                             min="0"
@@ -178,17 +257,18 @@ export default function AccountsFinancialPlanning() {
                   );
                 })}
               </tbody>
-              <tfoot>
-                <tr className="border-t-2 border-border/50 bg-secondary/30 font-semibold">
-                  <td className="p-2" colSpan={3}>
+              <tfoot className="sticky bottom-0 z-20">
+                <tr className="font-semibold">
+                  <td className={`${STICKY[0]} z-30 bg-card border-t-2 border-border/50 p-2`} />
+                  <td className="sticky left-12 z-30 bg-card border-t-2 border-border/50 p-2 whitespace-nowrap" colSpan={2}>
                     TOTAL ({shown.length} projects)
                   </td>
-                  <td className="p-2 text-right tabular-nums">{formatRupees(grand.cost)}</td>
-                  <td className="p-2 text-right tabular-nums">{formatRupees(grand.upto)}</td>
-                  <td className="p-2 text-right tabular-nums">{formatRupees(grand.due)}</td>
-                  <td className="p-2 text-right tabular-nums">{formatRupees(grand.total)}</td>
+                  <td className="bg-card border-t-2 border-border/50 p-2 text-right tabular-nums">{formatRupees(grand.cost)}</td>
+                  <td className="bg-card border-t-2 border-border/50 p-2 text-right tabular-nums">{formatRupees(grand.upto)}</td>
+                  <td className="bg-card border-t-2 border-border/50 p-2 text-right tabular-nums">{formatRupees(grand.due)}</td>
+                  <td className="bg-card border-t-2 border-border/50 p-2 text-right tabular-nums">{formatRupees(grand.total)}</td>
                   {grand.months.map((value, i) => (
-                    <td key={i} className="p-2 text-right tabular-nums">
+                    <td key={i} className="bg-card border-t-2 border-border/50 p-2 text-right tabular-nums">
                       {formatRupees(value)}
                     </td>
                   ))}
@@ -198,6 +278,265 @@ export default function AccountsFinancialPlanning() {
           </div>
         )}
       </div>
+
+      {openRow ? (
+        <ProjectDetails
+          row={openRow}
+          year={year}
+          planned={plannedOf(openRow)}
+          onClose={() => setOpenId(null)}
+          onEdit={() => setEditId(openRow.projectId)}
+        />
+      ) : null}
+      {editRow ? (
+        <EditPlanDialog
+          key={editRow.projectId}
+          row={editRow}
+          year={year}
+          planned={plannedOf(editRow)}
+          onClose={() => setEditId(null)}
+          onSaved={() => onEdited(editRow.projectId)}
+        />
+      ) : null}
     </PageWrapper>
+  );
+}
+
+/** Everything about one project: its figures, the year month by month, and every bill. */
+function ProjectDetails({
+  row,
+  year,
+  planned,
+  onClose,
+  onEdit
+}: {
+  row: SalesPlanRow;
+  year: number;
+  planned: number[];
+  onClose: () => void;
+  onEdit: () => void;
+}) {
+  const { data: bills = [], isLoading } = useQuery({
+    queryKey: ["billing-entries", row.projectId],
+    queryFn: () => api.getProjectBillingEntries(row.projectId)
+  });
+  const { total, due } = totalsOf(row, planned);
+  const billedTotal = sum(row.billed);
+  const figures: Array<[string, number, boolean?]> = [
+    ["Project Cost (Fees)", row.projectCost],
+    [`Upto Date Sale (31.03.${twoDigits(year)})`, row.uptoDateSale],
+    [`Plan ${year}-${twoDigits(year + 1)}`, total],
+    [`Billed ${year}-${twoDigits(year + 1)}`, billedTotal],
+    ["Due", due, due < 0],
+    ["Balance after billing", Math.round((row.projectCost - row.uptoDateSale - billedTotal) * 100) / 100]
+  ];
+
+  return (
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent side="right" className="w-full sm:max-w-4xl overflow-y-auto">
+        <SheetHeader>
+          <SheetTitle>
+            {row.projectNumber}
+            {row.projectName ? ` — ${row.projectName}` : ""}
+          </SheetTitle>
+          <SheetDescription>Client: {row.clientName || "—"}</SheetDescription>
+        </SheetHeader>
+
+        <div className="mt-4 flex justify-end">
+          <Button variant="outline" className="gap-1.5" onClick={onEdit}>
+            <Pencil className="h-4 w-4" /> Edit client, cost and plan
+          </Button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {figures.map(([name, value, negative]) => (
+            <div key={name} className="rounded-xl border border-border/40 p-3">
+              <p className="text-xs text-muted-foreground">{name}</p>
+              <p className={`text-lg font-semibold tabular-nums ${negative ? "text-destructive" : ""}`}>{formatRupees(value)}</p>
+            </div>
+          ))}
+        </div>
+
+        <h3 className="mt-6 mb-2 font-semibold">Month by month</h3>
+        <div className="overflow-x-auto rounded-xl border border-border/40">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="bg-secondary/30 text-xs text-muted-foreground">
+                <th className="p-2 text-left font-medium">Month</th>
+                <th className="p-2 text-right font-medium">Plan</th>
+                <th className="p-2 text-right font-medium">Billed</th>
+                <th className="p-2 text-right font-medium">Difference</th>
+              </tr>
+            </thead>
+            <tbody>
+              {MONTHS.map((month, i) => {
+                const difference = Math.round((row.billed[i] - planned[i]) * 100) / 100;
+                return (
+                  <tr key={month} className="border-t border-border/20">
+                    <td className="p-2">{monthLabel(year, i)}</td>
+                    <td className="p-2 text-right tabular-nums">{formatRupees(planned[i])}</td>
+                    <td className="p-2 text-right tabular-nums">{formatRupees(row.billed[i])}</td>
+                    <td className={`p-2 text-right tabular-nums ${difference < 0 ? "text-destructive" : ""}`}>{formatRupees(difference)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-border/50 font-semibold">
+                <td className="p-2">Total</td>
+                <td className="p-2 text-right tabular-nums">{formatRupees(total)}</td>
+                <td className="p-2 text-right tabular-nums">{formatRupees(billedTotal)}</td>
+                <td className="p-2 text-right tabular-nums">{formatRupees(Math.round((billedTotal - total) * 100) / 100)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <h3 className="mt-6 mb-2 font-semibold">Bills ({bills.length})</h3>
+        {isLoading ? (
+          <p className="text-sm text-muted-foreground inline-flex items-center gap-2">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading bills...
+          </p>
+        ) : bills.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No bills for this project yet.</p>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-border/40">
+            <table className="w-full text-sm min-w-[900px]">
+              <thead>
+                <tr className="bg-secondary/30 text-xs text-muted-foreground">
+                  <th className="p-2 text-left font-medium">Date</th>
+                  <th className="p-2 text-left font-medium">RA Bill No.</th>
+                  <th className="p-2 text-left font-medium">Bill No.</th>
+                  <th className="p-2 text-right font-medium">Claimed</th>
+                  <th className="p-2 text-right font-medium">Passed</th>
+                  <th className="p-2 text-right font-medium">Total (with GST)</th>
+                  <th className="p-2 text-right font-medium">TDS</th>
+                  <th className="p-2 text-right font-medium">1% Cess</th>
+                  <th className="p-2 text-right font-medium">To Receive</th>
+                  <th className="p-2 text-right font-medium">Chq. Amt</th>
+                  <th className="p-2 text-right font-medium">Hold</th>
+                </tr>
+              </thead>
+              <tbody>
+                {bills.map((bill) => (
+                  <tr key={bill.id} className="border-t border-border/20">
+                    <td className="p-2 whitespace-nowrap">{formatDate(bill.date)}</td>
+                    <td className="p-2">{bill.raBillNo || "—"}</td>
+                    <td className="p-2">{bill.billNo || "—"}</td>
+                    <td className="p-2 text-right tabular-nums">{formatRupees(bill.basicAmountClaimed)}</td>
+                    <td className="p-2 text-right tabular-nums">{formatRupees(bill.basicAmountPassed)}</td>
+                    <td className="p-2 text-right tabular-nums">{formatRupees(bill.totalAmount)}</td>
+                    <td className="p-2 text-right tabular-nums">{formatRupees(bill.tds)}</td>
+                    <td className="p-2 text-right tabular-nums">{bill.cess ? formatRupees(bill.cess) : "—"}</td>
+                    <td className="p-2 text-right tabular-nums">{formatRupees(bill.amountToReceive)}</td>
+                    <td className="p-2 text-right tabular-nums">{formatRupees(bill.chequeAmount)}</td>
+                    <td className="p-2 text-right tabular-nums">{formatRupees(bill.amountHold)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** Edit one project: its client and cost (kept on its requisition form) and this year's 12 months, saved together. */
+function EditPlanDialog({
+  row,
+  year,
+  planned,
+  onClose,
+  onSaved
+}: {
+  row: SalesPlanRow;
+  year: number;
+  planned: number[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [clientName, setClientName] = useState(row.clientName);
+  const [projectCost, setProjectCost] = useState(row.projectCost ? String(row.projectCost) : "");
+  const [months, setMonths] = useState(() => planned.map((v) => (v ? String(v) : "")));
+
+  const save = useMutation({
+    mutationFn: () =>
+      api.saveSalesPlan(
+        row.projectId,
+        year,
+        months.map((v) => Number(v) || 0),
+        { clientName: clientName.trim(), projectCost: Number(projectCost) || 0 }
+      ),
+    onSuccess: async () => {
+      await onSaved();
+      toast.success(`${row.projectNumber} saved`);
+      onClose();
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not save")
+  });
+
+  const inputClass = "w-full px-3 py-2 rounded-lg bg-secondary/50 border border-border/50";
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Edit {row.projectNumber}</DialogTitle>
+          <DialogDescription>
+            Client, project cost (without GST) and the plan for {year}-{twoDigits(year + 1)}.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          <div className="grid sm:grid-cols-2 gap-3">
+            <label className="text-sm font-medium space-y-1">
+              <span className="block">Client Name</span>
+              <input className={inputClass} value={clientName} onChange={(e) => setClientName(e.target.value)} />
+            </label>
+            <label className="text-sm font-medium space-y-1">
+              <span className="block">Project Cost (Fees)</span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                className={`${inputClass} text-right tabular-nums`}
+                value={projectCost}
+                onChange={(e) => setProjectCost(e.target.value)}
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {MONTHS.map((month, i) => (
+              <label key={month} className="text-sm font-medium space-y-1">
+                <span className="block">{monthLabel(year, i)}</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  className={`${inputClass} text-right tabular-nums`}
+                  value={months[i]}
+                  onChange={(e) => setMonths((prev) => prev.map((v, j) => (j === i ? e.target.value : v)))}
+                />
+                {row.billed[i] ? <span className="block text-xs font-normal text-muted-foreground">Billed {formatRupees(row.billed[i])}</span> : null}
+              </label>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" className="gap-1.5" disabled={save.isPending}>
+              {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              Save
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -8,7 +8,10 @@ export const salesPlanController = {
   },
 
   async save(req: Request, res: Response) {
-    const result = await salesPlanService.save(req.params.projectId, Number(req.params.financialYear), req.body.amounts);
+    const result = await salesPlanService.save(req.params.projectId, Number(req.params.financialYear), req.body.amounts, {
+      clientName: req.body.clientName,
+      projectCost: req.body.projectCost
+    });
     return sendSuccess(res, result);
   }
 };

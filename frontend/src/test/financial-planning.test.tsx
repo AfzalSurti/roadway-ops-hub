@@ -22,6 +22,7 @@ it("takes the sale up to date and each month's billing from the bills' passed am
       {
         id: "p1",
         projectNumber: "GSAE2501R",
+        name: "MoRTH Adilabad Road",
         requisitionForm: { clientName: "MoRTH Adilabad", amountOfWorkOrder: "8,25,00,000", workOrderValue: "" },
         billingEntries: [
           bill("2025-11-25", 350, 300),
@@ -42,6 +43,7 @@ it("takes the sale up to date and each month's billing from the bills' passed am
   expect(row).toEqual({
     projectId: "p1",
     projectNumber: "GSAE2501R",
+    projectName: "MoRTH Adilabad Road",
     clientName: "MoRTH Adilabad",
     projectCost: 82500000,
     uptoDateSale: 483,
@@ -60,6 +62,7 @@ it("works out the year's total and what is due as the months are typed, and save
   const row = {
     projectId: "p1",
     projectNumber: "GSAE2501R",
+    projectName: "MoRTH Adilabad Road",
     clientName: "MoRTH Adilabad",
     projectCost: 825,
     uptoDateSale: 483,
@@ -85,4 +88,62 @@ it("works out the year's total and what is due as the months are typed, and save
   expect(within(line).getByText("246")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Save Plan \(1\)/ }));
   await waitFor(() => expect(save).toHaveBeenCalledWith("p1", expect.any(Number), Array(12).fill(8)));
+});
+
+const planRow = {
+  projectId: "p1",
+  projectNumber: "GSAE2501R",
+  projectName: "MoRTH Adilabad Road",
+  clientName: "",
+  projectCost: 825,
+  uptoDateSale: 483,
+  billed: [10, ...Array(11).fill(0)],
+  planned: [5, ...Array(11).fill(0)]
+};
+
+function renderPlan() {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <FinancialPlanning />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
+it("edits a project's client, cost and months together from its Edit button", async () => {
+  vi.spyOn(api, "getSalesPlan").mockResolvedValue([planRow]);
+  const save = vi.spyOn(api, "saveSalesPlan").mockResolvedValue({ amounts: [] });
+  renderPlan();
+  fireEvent.click(await screen.findByRole("button", { name: "Edit GSAE2501R" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Client Name"), { target: { value: "  MoRTH Adilabad " } });
+  fireEvent.change(within(dialog).getByLabelText("Project Cost (Fees)"), { target: { value: "900" } });
+  fireEvent.change(within(dialog).getAllByRole("spinbutton")[2], { target: { value: "7" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith("p1", expect.any(Number), [5, 7, ...Array(10).fill(0)], {
+      clientName: "MoRTH Adilabad",
+      projectCost: 900
+    })
+  );
+});
+
+it("opens all of a project's details and bills when it is clicked", async () => {
+  vi.spyOn(api, "getSalesPlan").mockResolvedValue([planRow]);
+  vi.spyOn(api, "getProjectBillingEntries").mockResolvedValue([
+    { id: "b1", date: "2026-05-10", raBillNo: "RA-01", billNo: "7", basicAmountClaimed: 10, basicAmountPassed: 10, totalAmount: 11.8, tds: 0.2, cess: 0, amountToReceive: 11.6, chequeAmount: 11.6, amountHold: 0 } as any
+  ]);
+  renderPlan();
+  fireEvent.click(await screen.findByText("GSAE2501R"));
+  const panel = await screen.findByRole("dialog");
+  expect(within(panel).getByText("GSAE2501R — MoRTH Adilabad Road")).toBeInTheDocument();
+  expect(within(panel).getByText("Month by month")).toBeInTheDocument();
+  expect(await within(panel).findByText("RA-01")).toBeInTheDocument();
+  expect(within(panel).getByText("Bills (1)")).toBeInTheDocument();
+});
+
+it("keeps the client and cost on the plan's save only when they are sent", () => {
+  expect(salesPlanSchema.safeParse({ amounts: Array(12).fill(0), clientName: "NHAI", projectCost: 900 }).success).toBe(true);
+  expect(salesPlanSchema.safeParse({ amounts: Array(12).fill(0), projectCost: -1 }).success).toBe(false);
 });

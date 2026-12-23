@@ -41,6 +41,7 @@ export function buildSalesPlanRows(projects: ProjectWithBills[], financialYear: 
     return {
       projectId: project.id,
       projectNumber: project.projectNumber ?? "",
+      projectName: project.name,
       clientName: form.clientName,
       projectCost: round2(money(form.amountOfWorkOrder || form.workOrderValue)),
       uptoDateSale: round2(uptoDateSale),
@@ -56,9 +57,18 @@ export const salesPlanService = {
     return buildSalesPlanRows(await salesPlanRepository.listProjects(financialYear), financialYear);
   },
 
-  async save(projectId: string, financialYear: number, amounts: number[]) {
+  /** The months' plan; from the Edit form also the client and project cost, which the requisition form keeps. */
+  async save(projectId: string, financialYear: number, amounts: number[], details: { clientName?: string; projectCost?: number } = {}) {
     checkYear(financialYear);
-    if (!(await salesPlanRepository.findProject(projectId))) throw notFound("Project not found");
+    const project = await salesPlanRepository.findProject(projectId);
+    if (!project) throw notFound("Project not found");
+    if (details.clientName !== undefined || details.projectCost !== undefined) {
+      if (!project.requisitionForm) throw badRequest("This project has no requisition form to keep its client and cost");
+      await salesPlanRepository.updateDetails(projectId, {
+        clientName: details.clientName,
+        amountOfWorkOrder: details.projectCost === undefined ? undefined : round2(details.projectCost).toFixed(2)
+      });
+    }
     return salesPlanRepository.save(projectId, financialYear, amounts.map(round2));
   }
 };

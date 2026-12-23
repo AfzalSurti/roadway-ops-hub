@@ -1556,10 +1556,15 @@ export const api = {
     return request<SalesPlanRow[]>(`/sales-plan/${financialYear}`);
   },
 
-  saveSalesPlan(projectId: string, financialYear: number, amounts: number[]) {
+  saveSalesPlan(
+    projectId: string,
+    financialYear: number,
+    amounts: number[],
+    details?: { clientName: string; projectCost: number }
+  ) {
     return request<{ amounts: number[] }>(`/sales-plan/${financialYear}/${projectId}`, {
       method: "PUT",
-      body: JSON.stringify({ amounts })
+      body: JSON.stringify({ amounts, ...details })
     });
   },
 

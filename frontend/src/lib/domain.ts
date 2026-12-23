@@ -729,6 +729,7 @@ export type DetailedBillPayload = {
 export type SalesPlanRow = {
   projectId: string;
   projectNumber: string;
+  projectName: string;
   clientName: string;
   /** Work order value without GST. */
   projectCost: number;
