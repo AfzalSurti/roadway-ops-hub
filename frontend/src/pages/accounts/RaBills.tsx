@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageWrapper } from "@/components/PageWrapper";
+import { ProjectBrowser, useOpenProject } from "@/components/ProjectBrowser";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { BillToCard } from "@/components/billing/BillToCard";
@@ -10,7 +10,7 @@ import { BillSummaryDialog } from "@/components/billing/BillSummaryDialog";
 import { DetailedBillDialog } from "@/components/billing/DetailedBillDialog";
 import { api } from "@/lib/api";
 import type { ProjectBillingEntry } from "@/lib/domain";
-import { FileText, ListTree, Loader2, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
+import { ArrowLeft, FileText, ListTree, Loader2, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 function money(value: number) {
@@ -28,7 +28,7 @@ function formatDate(value: string | null) {
 /** Making, printing and deleting a project's RA bills. The amounts passed and paid are kept on the Billing page. */
 export default function AccountsRaBills() {
   const queryClient = useQueryClient();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { projectId, open: openProject, close: closeProject } = useOpenProject();
   const [showSetup, setShowSetup] = useState(false);
   const [summaryBill, setSummaryBill] = useState<ProjectBillingEntry | null>(null);
   /** The RA bill being made (entry: null) or changed; null = dialog closed. */
@@ -39,9 +39,6 @@ export default function AccountsRaBills() {
     queryFn: () => api.getFinancialProjects(),
     staleTime: 5 * 60 * 1000
   });
-
-  const projectFromUrl = searchParams.get("project") || "";
-  const projectId = projects.some((p) => p.id === projectFromUrl) ? projectFromUrl : projects[0]?.id || "";
 
   const { data: projectDetail } = useQuery({
     queryKey: ["billing-project-detail", projectId],
@@ -87,27 +84,19 @@ export default function AccountsRaBills() {
         </p>
       </div>
 
-      <div className="glass-panel p-4 mb-6">
-        <label className="text-sm font-medium mb-2 block">Select Project</label>
-        <select
-          value={projectId}
-          onChange={(e) => setSearchParams({ project: e.target.value })}
-          className="w-full max-w-xl px-4 py-2.5 rounded-xl bg-secondary/50 border border-border/50"
-        >
-          {loadingProjects ? <option>Loading projects...</option> : null}
-          {!loadingProjects && projects.length === 0 ? <option value="">No eligible projects</option> : null}
-          {projects.map((project) => (
-            <option key={project.id} value={project.id}>
-              {project.projectNumber} - {project.name}
-            </option>
-          ))}
-        </select>
-      </div>
-
       {!projectId ? (
-        <div className="glass-panel p-8 text-sm text-muted-foreground">Select a project to continue.</div>
+        <ProjectBrowser projects={projects} loading={loadingProjects} onOpen={openProject} />
       ) : (
         <div className="glass-panel p-5">
+          <div className="flex flex-wrap items-center gap-3 mb-4">
+            <Button size="sm" variant="outline" className="gap-1.5" onClick={closeProject}>
+              <ArrowLeft className="h-4 w-4" />
+              All projects
+            </Button>
+            <h2 className="text-lg font-semibold">
+              {projectDetail ? `${projectDetail.project.projectNumber} - ${projectDetail.project.name}` : "Loading project..."}
+            </h2>
+          </div>
           {projectDetail ? <BillToCard key={projectDetail.project.id} project={projectDetail.project} /> : null}
 
           <div className="flex items-center justify-between mb-3">

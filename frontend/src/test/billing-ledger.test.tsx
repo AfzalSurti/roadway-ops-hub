@@ -26,7 +26,7 @@ beforeEach(() => {
 const show = (ui: JSX.Element) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={["/?project=p1"]}>{ui}</MemoryRouter>
     </QueryClientProvider>
   );
 

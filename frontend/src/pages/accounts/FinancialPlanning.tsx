@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarRange, Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { PageWrapper } from "@/components/PageWrapper";
+import { ProjectFilterBar, useProjectFilters } from "@/components/ProjectBrowser";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { formatRupees } from "@/lib/detailed-bill";
@@ -33,6 +34,8 @@ export default function AccountsFinancialPlanning() {
   });
 
   const plannedOf = (row: SalesPlanRow) => drafts[row.projectId]?.map((v) => Number(v) || 0) ?? row.planned;
+  const filters = useProjectFilters(rows, (row) => row.projectNumber, (row) => `${row.projectNumber} ${row.clientName}`);
+  const shown = filters.filtered;
   const changed = rows.filter((row) => drafts[row.projectId] && plannedOf(row).some((v, i) => v !== row.planned[i]));
 
   const saveMutation = useMutation({
@@ -54,7 +57,7 @@ export default function AccountsFinancialPlanning() {
     });
 
   const label = `${year}-${twoDigits(year + 1)}`;
-  const grand = rows.reduce(
+  const grand = shown.reduce(
     (acc, row) => {
       const { total, due } = totalsOf(row, plannedOf(row));
       return {
@@ -110,6 +113,8 @@ export default function AccountsFinancialPlanning() {
         </Button>
       </div>
 
+      <ProjectFilterBar filters={filters} total={rows.length} placeholder="Search project number or client..." />
+
       <div className="glass-panel p-4">
         {isLoading ? (
           <p className="text-sm text-muted-foreground inline-flex items-center gap-2 p-6">
@@ -117,6 +122,8 @@ export default function AccountsFinancialPlanning() {
           </p>
         ) : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground py-8 text-center">No projects with a project number yet.</p>
+        ) : shown.length === 0 ? (
+          <p className="text-sm text-muted-foreground py-8 text-center">No projects match these filters.</p>
         ) : (
           <div className="overflow-x-auto rounded-xl border border-border/40">
             <table className="w-full text-sm min-w-[2100px]">
@@ -137,7 +144,7 @@ export default function AccountsFinancialPlanning() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row, index) => {
+                {shown.map((row, index) => {
                   const planned = plannedOf(row);
                   const { total, due } = totalsOf(row, planned);
                   return (
@@ -174,7 +181,7 @@ export default function AccountsFinancialPlanning() {
               <tfoot>
                 <tr className="border-t-2 border-border/50 bg-secondary/30 font-semibold">
                   <td className="p-2" colSpan={3}>
-                    TOTAL ({rows.length} projects)
+                    TOTAL ({shown.length} projects)
                   </td>
                   <td className="p-2 text-right tabular-nums">{formatRupees(grand.cost)}</td>
                   <td className="p-2 text-right tabular-nums">{formatRupees(grand.upto)}</td>

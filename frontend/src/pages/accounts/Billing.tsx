@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { PageWrapper } from "@/components/PageWrapper";
+import { ProjectBrowser, useOpenProject } from "@/components/ProjectBrowser";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,7 +27,7 @@ import { BillImportDialog } from "@/components/billing/BillImportDialog";
 import { BillWorkbookImportDialog } from "@/components/billing/BillWorkbookImportDialog";
 import { useDragScroll } from "@/hooks/useDragScroll";
 import { downloadBillingImportTemplate } from "@/lib/billing-import";
-import { Download, FileSpreadsheet, FileText, FileUp, Landmark, Loader2, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, FileSpreadsheet, FileText, FileUp, Landmark, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 function money(value: number) {
@@ -80,8 +81,7 @@ function formatDate(value: string | null) {
 
 export default function AccountsBillingLedger() {
   const queryClient = useQueryClient();
-  const [searchParams] = useSearchParams();
-  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const { projectId: activeProjectId, open: openProject, close: closeProject } = useOpenProject();
   const [showAddBill, setShowAddBill] = useState(false);
   const [showImportDialog, setShowImportDialog] = useState(false);
   const [showWorkbookImport, setShowWorkbookImport] = useState(false);
@@ -95,17 +95,6 @@ export default function AccountsBillingLedger() {
     queryFn: () => api.getFinancialProjects(),
     staleTime: 5 * 60 * 1000
   });
-
-  const projectFromUrl = searchParams.get("project") || "";
-
-  useEffect(() => {
-    if (projectFromUrl && eligibleProjects.some((project) => project.id === projectFromUrl)) {
-      setSelectedProjectId(projectFromUrl);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectFromUrl, eligibleProjects.length]);
-
-  const activeProjectId = selectedProjectId || projectFromUrl || eligibleProjects[0]?.id || "";
 
   const { data: projectDetail } = useQuery({
     queryKey: ["billing-project-detail", activeProjectId],
@@ -195,28 +184,35 @@ export default function AccountsBillingLedger() {
         <p className="page-subtitle">Per-project bill ledger — claim, amount passed, GST, TDS and payment received.</p>
       </div>
 
-      <div className="glass-panel p-4 mb-6">
-        <label className="text-sm font-medium mb-2 block">Select Project</label>
-        <select
-          value={activeProjectId}
-          onChange={(e) => setSelectedProjectId(e.target.value)}
-          className="w-full max-w-xl px-4 py-2.5 rounded-xl bg-secondary/50 border border-border/50"
-        >
-          {loadingProjects ? <option>Loading projects...</option> : null}
-          {!loadingProjects && eligibleProjects.length === 0 ? <option value="">No eligible projects</option> : null}
-          {!loadingProjects &&
-            eligibleProjects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.projectNumber} - {project.name}
-              </option>
-            ))}
-        </select>
-      </div>
-
       {!activeProjectId ? (
-        <div className="glass-panel p-8 text-sm text-muted-foreground">Select a project to continue.</div>
+        <ProjectBrowser
+          projects={eligibleProjects}
+          loading={loadingProjects}
+          onOpen={openProject}
+          actions={
+            <Button
+              size="sm"
+              variant="secondary"
+              className="gap-1.5"
+              title="One Excel with a bill register for each project, like the AE Details file"
+              onClick={() => setShowWorkbookImport(true)}
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              Import All Projects
+            </Button>
+          }
+        />
       ) : (
         <div className="glass-panel p-5">
+          <div className="flex flex-wrap items-center gap-3 mb-4">
+            <Button size="sm" variant="outline" className="gap-1.5" onClick={closeProject}>
+              <ArrowLeft className="h-4 w-4" />
+              All projects
+            </Button>
+            <h2 className="text-lg font-semibold">
+              {projectDetail ? `${projectDetail.project.projectNumber} - ${projectDetail.project.name}` : "Loading project..."}
+            </h2>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4 text-sm">
             <div className="rounded-xl border border-border/40 bg-secondary/20 p-3">
               <p className="text-xs text-muted-foreground mb-1">Work Order</p>
@@ -258,16 +254,6 @@ export default function AccountsBillingLedger() {
               >
                 <FileUp className="h-4 w-4" />
                 Import Excel
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                className="gap-1.5"
-                title="One Excel with a bill register for each project, like the AE Details file"
-                onClick={() => setShowWorkbookImport(true)}
-              >
-                <FileSpreadsheet className="h-4 w-4" />
-                Import All Projects
               </Button>
               <Button size="sm" variant="outline" className="gap-1.5" onClick={openAdd}>
                 <Plus className="h-4 w-4" />

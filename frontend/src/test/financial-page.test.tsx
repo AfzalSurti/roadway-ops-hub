@@ -33,7 +33,7 @@ describe("Financial page on a new project", () => {
   beforeEach(async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={["/?project=p1"]}>
           <AdminFinancial />
         </MemoryRouter>
       </QueryClientProvider>
@@ -44,7 +44,7 @@ describe("Financial page on a new project", () => {
   it("has no Tender Item or Create RA Bill, and keeps the other buttons", () => {
     expect(screen.queryByText("Tender Item")).toBeNull();
     expect(screen.queryByText("Create RA Bill")).toBeNull();
-    for (const name of ["Download All Project Status", "Create Excess Bill", "Add Profession", "Create Professional Bill"]) {
+    for (const name of ["Create Excess Bill", "Add Profession", "Create Professional Bill"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
   });
@@ -55,6 +55,23 @@ describe("Financial page on a new project", () => {
     const before = screen.getAllByText(/Add Profession/).length;
     fireEvent.click(screen.getByRole("button", { name: "Add Profession" }));
     expect(screen.getAllByText(/Add Profession/).length).toBeGreaterThan(before);
+  });
+});
+
+describe("Financial page project list", () => {
+  it("lists the projects with Download All Project Status, and opens one when clicked", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <AdminFinancial />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(screen.getByRole("button", { name: "Download All Project Status" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByText("New project"));
+    expect(await screen.findByRole("button", { name: "Excess Planning" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "All projects" }));
+    expect(await screen.findByText("New project")).toBeInTheDocument();
   });
 });
 

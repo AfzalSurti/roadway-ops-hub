@@ -1,12 +1,13 @@
 ﻿import { useEffect, useMemo, useState } from "react";
 import { PageWrapper } from "@/components/PageWrapper";
+import { ProjectBrowser, useOpenProject } from "@/components/ProjectBrowser";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { financialBillStatusConfig, type FinancialBillStatus, type FinancialRaBill } from "@/lib/domain";
 import { downloadProperBillPdf, downloadRaBillPdf } from "@/lib/ra-bill-pdf";
 import { ProfessionalStaffSection } from "@/components/admin/ProfessionalStaffSection";
 import { toast } from "sonner";
-import { Download, FileText, Plus, Save, X } from "lucide-react";
+import { ArrowLeft, Download, FileText, Plus, Save, X } from "lucide-react";
 import * as XLSX from "xlsx";
 
 function money(value: number) {
@@ -91,7 +92,7 @@ type PlanningType = "NORMAL" | "EXCESS";
 
 export default function AdminFinancial() {
   const queryClient = useQueryClient();
-  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const { projectId: activeProjectId, open: openProject, close: closeProject } = useOpenProject();
   const [showPlanning, setShowPlanning] = useState(false);
   const [showCreateBill, setShowCreateBill] = useState(false);
   const [showCarryRecord, setShowCarryRecord] = useState(false);
@@ -122,8 +123,6 @@ export default function AdminFinancial() {
     queryFn: () => api.getFinancialProjects(),
     staleTime: 5 * 60 * 1000
   });
-
-  const activeProjectId = selectedProjectId || eligibleProjects[0]?.id || "";
 
   const { data: detail, isLoading: loadingDetail } = useQuery({
     queryKey: ["financial-project", activeProjectId],
@@ -698,36 +697,44 @@ export default function AdminFinancial() {
         <p className="page-subtitle">Plan excess items, bill professional staff, and track received payments</p>
       </div>
 
-      {/* Project selector */}
-      <div className="glass-panel p-4 mb-6">
-        <label className="text-sm font-medium mb-2 block">Select Eligible Project</label>
-        <select
-          value={activeProjectId}
-          onChange={(e) => setSelectedProjectId(e.target.value)}
-          className="w-full max-w-xl px-4 py-2.5 rounded-xl bg-secondary/50 border border-border/50"
-          title="Select project for financial planning"
-          aria-label="Select project for financial planning"
-        >
-          {loadingProjects ? <option>Loading projects...</option> : null}
-          {!loadingProjects && eligibleProjects.length === 0 ? <option value="">No eligible projects</option> : null}
-          {!loadingProjects && eligibleProjects.map((project) => (
-            <option key={project.id} value={project.id}>{project.projectNumber} - {project.name}</option>
-          ))}
-        </select>
-        <p className="text-xs text-muted-foreground mt-2">
-          Only projects with assigned project number and completed project requisition form can use Financial.
-        </p>
-      </div>
-
-      {!activeProjectId || !detail ? (
+      {!activeProjectId ? (
+        <ProjectBrowser
+          projects={eligibleProjects}
+          loading={loadingProjects}
+          onOpen={openProject}
+          actions={
+            <button
+              onClick={handleDownloadAllProjectsBillStatus}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-secondary/50 text-foreground border border-border/50 text-sm font-medium hover:bg-secondary/70"
+            >
+              <Download className="h-4 w-4" />
+              Download All Project Status
+            </button>
+          }
+        />
+      ) : !detail ? (
         <div className="glass-panel p-8 text-sm text-muted-foreground">
-          {loadingDetail ? "Loading financial details..." : "Select a project to continue."}
+          <button
+            onClick={closeProject}
+            className="inline-flex items-center gap-2 px-3 py-1.5 mr-3 rounded-xl border border-border/50 text-sm font-medium hover:bg-secondary/70"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            All projects
+          </button>
+          {loadingDetail ? "Loading financial details..." : "This project could not be opened."}
         </div>
       ) : (
         <>
           {/* Project summary */}
           <div className="glass-panel p-5 mb-6">
             <div className="space-y-4">
+              <button
+                onClick={closeProject}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-border/50 text-sm font-medium hover:bg-secondary/70"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                All projects
+              </button>
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 <DetailTile label="Project" value={`${detail.project.projectNumber} - ${detail.project.name}`} />
                 <DetailTile label="Contract Value" value={money(detail.project.contractValue)} />
@@ -736,13 +743,6 @@ export default function AdminFinancial() {
               </div>
               <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    onClick={handleDownloadAllProjectsBillStatus}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-secondary/50 text-foreground border border-border/50 text-sm font-medium hover:bg-secondary/70"
-                  >
-                    <Download className="h-4 w-4" />
-                    Download All Project Status
-                  </button>
                   {raBills.length > 0 && (
                     <>
                       <button

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- only the fields the plan reads */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import { buildSalesPlanRows } from "../../../backend/src/services/sales-plan.service";
 import { salesPlanSchema } from "../../../backend/src/validators/sales-plan.validator";
@@ -69,7 +70,9 @@ it("works out the year's total and what is due as the months are typed, and save
   const save = vi.spyOn(api, "saveSalesPlan").mockResolvedValue({ amounts: [] });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <FinancialPlanning />
+      <MemoryRouter>
+        <FinancialPlanning />
+      </MemoryRouter>
     </QueryClientProvider>
   );
   const line = (await screen.findByText("GSAE2501R")).closest("tr")!;
