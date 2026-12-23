@@ -644,6 +644,8 @@ export type ProjectBillingEntry = {
   creditGst: number;
   creditTotal: number;
   tds: number;
+  /** 1% cess of the Total Amount, deducted like TDS; 0 = the bill has none. */
+  cess: number;
   sdRetention: number;
   gstDeduction: number;
   amountToReceive: number;

@@ -43,6 +43,7 @@ type AmountKey =
   | "creditGst"
   | "creditTotal"
   | "tds"
+  | "cess"
   | "sdRetention"
   | "gstDeduction"
   | "amountToReceive"
@@ -60,6 +61,7 @@ const AMOUNT_COLUMNS: Array<{ key: AmountKey; label: string }> = [
   { key: "creditGst", label: "GST on Credit" },
   { key: "creditTotal", label: "Credit Total" },
   { key: "tds", label: "TDS" },
+  { key: "cess", label: "1% Cess" },
   { key: "sdRetention", label: "SD / Retention" },
   { key: "gstDeduction", label: "GST (Ded.)" },
   { key: "amountToReceive", label: "Amt to Receive" },
@@ -315,7 +317,7 @@ export default function AccountsBillingLedger() {
                           key={column.key}
                           className={`p-2.5 text-right tabular-nums${column.key === "totalAmount" ? " font-medium" : ""}`}
                         >
-                          {money(entry[column.key])}
+                          {column.key === "cess" && !entry.cess ? "—" : money(entry[column.key])}
                         </td>
                       ))}
                       <td className="p-2.5 text-center">

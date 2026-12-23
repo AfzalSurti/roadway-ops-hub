@@ -175,10 +175,13 @@ export const detailedBillService = {
       throw badRequest("Only the latest bill can be changed — later bills are worked out on top of this one.");
     }
     const { lines, fields } = await calculateClaim(entry.projectId, payload, bills.slice(0, -1));
-    const toReceive = round2(fields.totalAmount - fields.tds - entry.sdRetention - entry.gstDeduction);
+    // A bill that has cess keeps it at 1% of its new total.
+    const cess = entry.cess > 0 ? round2(fields.totalAmount * 0.01) : 0;
+    const toReceive = round2(fields.totalAmount - fields.tds - cess - entry.sdRetention - entry.gstDeduction);
     return projectBillingRepository.update(id, {
       ...headerFields(payload),
       ...fields,
+      cess,
       amountToReceive: toReceive,
       amountHold: toReceive,
       lines: { deleteMany: {}, create: lines }

@@ -1174,6 +1174,8 @@ model ProjectBillingEntry {
   creditGst          Float                @default(0)
   creditTotal        Float                @default(0)
   tds                Float                @default(0)
+  /// 1% cess of the Total Amount, deducted like TDS; not on every bill (0 = none).
+  cess               Float                @default(0)
   sdRetention        Float                @default(0)
   gstDeduction       Float                @default(0)
   amountToReceive    Float                @default(0)

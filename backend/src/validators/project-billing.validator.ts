@@ -15,6 +15,7 @@ export const upsertBillingEntrySchema = z.object({
   creditGst: numeric,
   creditTotal: numeric,
   tds: numeric,
+  cess: numeric,
   sdRetention: numeric,
   gstDeduction: numeric,
   amountToReceive: numeric,

@@ -15,6 +15,9 @@ export type BillFormState = {
   /** Only in the form: TDS is worked out from it, it is not saved. Blank = TDS typed by hand. */
   tdsPercent: string;
   tds: string;
+  /** Only in the form: "yes" when the bill has 1% cess. Cess is not on every bill. */
+  addCess: string;
+  cess: string;
   sdRetention: string;
   gstDeduction: string;
   amountToReceive: string;
@@ -37,6 +40,8 @@ export const emptyBillForm: BillFormState = {
   creditTotal: "",
   tdsPercent: "",
   tds: "",
+  addCess: "",
+  cess: "",
   sdRetention: "",
   gstDeduction: "",
   amountToReceive: "",
@@ -74,6 +79,8 @@ export function billFormFromEntry(entry: ProjectBillingEntry, fallbackTdsPercent
     creditTotal: entry.creditTotal ? String(entry.creditTotal) : "",
     tdsPercent: entryTdsPercent(entry, fallbackTdsPercent),
     tds: entry.tds ? String(entry.tds) : "",
+    addCess: entry.cess ? "yes" : "",
+    cess: entry.cess ? String(entry.cess) : "",
     sdRetention: entry.sdRetention ? String(entry.sdRetention) : "",
     gstDeduction: entry.gstDeduction ? String(entry.gstDeduction) : "",
     amountToReceive: entry.amountToReceive ? String(entry.amountToReceive) : "",
@@ -106,8 +113,11 @@ function round2(value: number) {
  */
 const CLAIM_CALC_TRIGGERS = new Set<keyof BillFormState>(["basicAmountClaimed", "basicAmountPassed"]);
 const TDS_CALC_TRIGGERS = new Set<keyof BillFormState>([...CLAIM_CALC_TRIGGERS, "tdsPercent"]);
+const CESS_CALC_TRIGGERS = new Set<keyof BillFormState>([...CLAIM_CALC_TRIGGERS, "addCess"]);
 const RECEIVE_CALC_TRIGGERS = new Set<keyof BillFormState>([
   ...TDS_CALC_TRIGGERS,
+  "addCess",
+  "cess",
   "tds",
   "sdRetention",
   "gstDeduction"
@@ -147,13 +157,20 @@ export function applyAutoCalc(form: BillFormState, changedKey?: keyof BillFormSt
     if (base > 0) next = { ...next, tds: String(round2((base * percent) / 100)) };
   }
 
+  // 1% cess of the Total Amount, only on bills that have it.
+  if (!changedKey || CESS_CALC_TRIGGERS.has(changedKey)) {
+    const totalAmount = Number(next.totalAmount) || 0;
+    next = { ...next, cess: next.addCess && totalAmount > 0 ? String(round2(totalAmount * 0.01)) : "" };
+  }
+
   if (!changedKey || RECEIVE_CALC_TRIGGERS.has(changedKey)) {
     const totalAmount = Number(next.totalAmount) || 0;
     if (totalAmount > 0) {
       const tds = Number(next.tds) || 0;
+      const cess = next.addCess ? Number(next.cess) || 0 : 0;
       const sdRetention = Number(next.sdRetention) || 0;
       const gstDeduction = Number(next.gstDeduction) || 0;
-      next = { ...next, amountToReceive: String(round2(totalAmount - tds - sdRetention - gstDeduction)) };
+      next = { ...next, amountToReceive: String(round2(totalAmount - tds - cess - sdRetention - gstDeduction)) };
     }
   }
 
@@ -182,6 +199,7 @@ export function billFormToPayload(form: BillFormState) {
     creditGst: Number(form.creditGst) || 0,
     creditTotal: Number(form.creditTotal) || 0,
     tds: Number(form.tds) || 0,
+    cess: form.addCess ? Number(form.cess) || 0 : 0,
     sdRetention: Number(form.sdRetention) || 0,
     gstDeduction: Number(form.gstDeduction) || 0,
     amountToReceive: Number(form.amountToReceive) || 0,
@@ -195,7 +213,12 @@ const textClass = "w-full px-3 py-2 rounded-xl bg-secondary/50 border border-bor
 
 const FIELD_GROUPS: Array<{
   title: string;
-  fields: Array<{ key: keyof BillFormState; label: string; type?: "text" | "date" | "number"; placeholder?: string }>;
+  fields: Array<{
+    key: keyof BillFormState;
+    label: string;
+    type?: "text" | "date" | "number" | "checkbox";
+    placeholder?: string;
+  }>;
 }> = [
   {
     title: "Bill Details",
@@ -228,6 +251,8 @@ const FIELD_GROUPS: Array<{
     fields: [
       { key: "tdsPercent", label: "TDS % (of Passed, or Claimed if not passed)", type: "number" },
       { key: "tds", label: "TDS (Auto from %)", type: "number" },
+      { key: "addCess", label: "Add 1% Cess (not on every bill)", type: "checkbox" },
+      { key: "cess", label: "1% Cess (Auto, 1% of Total Amount)", type: "number" },
       { key: "sdRetention", label: "SD / Retention Money", type: "number" },
       { key: "gstDeduction", label: "GST", type: "number" },
       { key: "amountToReceive", label: "Amount to be Received (Auto)", type: "number" },
@@ -253,7 +278,19 @@ export function BillFormFields({
         <div key={group.title}>
           <p className="text-xs font-medium text-muted-foreground mb-2">{group.title}</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {group.fields.map((field) => (
+            {group.fields.map((field) =>
+              field.type === "checkbox" ? (
+                <label key={field.key} className="flex items-center gap-2 text-sm self-end py-2">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(value[field.key])}
+                    disabled={readOnly}
+                    onChange={(e) => onChange({ [field.key]: e.target.checked ? "yes" : "" } as Partial<BillFormState>)}
+                    className="h-4 w-4"
+                  />
+                  {field.label}
+                </label>
+              ) : (
               <div key={field.key}>
                 <label className="text-xs text-muted-foreground mb-1 block">{field.label}</label>
                 <input
@@ -261,12 +298,13 @@ export function BillFormFields({
                   step={field.type === "number" ? "0.01" : undefined}
                   placeholder={field.placeholder}
                   value={value[field.key]}
-                  disabled={readOnly}
+                  disabled={readOnly || (field.key === "cess" && !value.addCess)}
                   onChange={(e) => onChange({ [field.key]: e.target.value } as Partial<BillFormState>)}
                   className={textClass}
                 />
               </div>
-            ))}
+              )
+            )}
           </div>
         </div>
       ))}

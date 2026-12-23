@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
-import { applyAutoCalc, billFormFromEntry } from "@/components/billing/BillFormFields";
+import { applyAutoCalc, billFormFromEntry, billFormToPayload, emptyBillForm } from "@/components/billing/BillFormFields";
 import AccountsBillingLedger from "@/pages/accounts/Billing";
 import AccountsRaBills from "@/pages/accounts/RaBills";
 import { api } from "@/lib/api";
@@ -41,6 +41,35 @@ it("works out GST, TDS and the amount to receive again when the amount passed is
   expect(next.tds).toBe("400000");
   expect(next.creditAmount).toBe("597008");
   expect(next.amountToReceive).toBe("4240000");
+});
+
+it("adds 1% cess of the total only when ticked, and takes it off the amount to receive", () => {
+  const plain = applyAutoCalc({ ...emptyBillForm, basicAmountPassed: "1000" }, "basicAmountPassed");
+  expect(plain.totalAmount).toBe("1180");
+  expect(plain.cess).toBe("");
+  expect(plain.amountToReceive).toBe("1180");
+  expect(billFormToPayload(plain).cess).toBe(0);
+
+  const withCess = applyAutoCalc({ ...plain, addCess: "yes" }, "addCess");
+  expect(withCess.cess).toBe("11.8");
+  expect(withCess.amountToReceive).toBe("1168.2");
+  expect(billFormToPayload(withCess).cess).toBe(11.8);
+
+  const removed = applyAutoCalc({ ...withCess, addCess: "" }, "addCess");
+  expect(removed.cess).toBe("");
+  expect(removed.amountToReceive).toBe("1180");
+});
+
+it("shows a dash in the 1% Cess column for a bill without cess", async () => {
+  vi.spyOn(api, "getProjectBillingEntries").mockResolvedValue([
+    entry({ id: "b1", raBillNo: "RA-01", totalAmount: 1180 }),
+    entry({ id: "b2", raBillNo: "RA-02", totalAmount: 1180, cess: 11.8 })
+  ]);
+  show(<AccountsBillingLedger />);
+  const first = (await screen.findByText("RA-01")).closest("tr")!;
+  expect(screen.getByText("1% Cess")).toBeInTheDocument();
+  expect(within(first).getByText("—", { selector: "td.tabular-nums" })).toBeInTheDocument();
+  expect(within(screen.getByText("RA-02").closest("tr")!).getByText("11.8")).toBeInTheDocument();
 });
 
 it("leaves TDS as typed when no TDS % is given, as when importing", () => {

@@ -10,6 +10,7 @@ export const BILLING_IMPORT_HEADERS = [
   "Basic Amount Claimed",
   "Basic Amount Passed by Client",
   "TDS",
+  "1% Cess",
   "SD / Retention Money",
   "GST",
   "Chq. Amt",
@@ -26,6 +27,7 @@ type FieldKey =
   | "gstAmount"
   | "totalAmount"
   | "tds"
+  | "cess"
   | "sdRetention"
   | "gstDeduction"
   | "amountToReceive"
@@ -40,6 +42,7 @@ const AMOUNT_FIELDS: FieldKey[] = [
   "basicAmountPassed",
   ...SHEET_FIGURES,
   "tds",
+  "cess",
   "sdRetention",
   "gstDeduction",
   "chequeAmount",
@@ -74,6 +77,11 @@ const HEADER_ALIASES: Record<string, FieldKey> = {
   "total amount": "totalAmount",
   tds: "tds",
   "tds (10%)": "tds",
+  "1% cess": "cess",
+  "1%cess": "cess",
+  "cess 1%": "cess",
+  "l. cess 1%": "cess",
+  cess: "cess",
   "sd / retention money": "sdRetention",
   "sd/retention money": "sdRetention",
   "sd retention money": "sdRetention",
@@ -173,7 +181,7 @@ export function downloadBillingImportTemplate() {
     "GST Received": 17100
   };
   const sheet = XLSX.utils.json_to_sheet([sample], { header: [...BILLING_IMPORT_HEADERS] });
-  sheet["!cols"] = [14, 16, 12, 18, 20, 26, 12, 18, 12, 14, 14].map((wch) => ({ wch }));
+  sheet["!cols"] = [14, 16, 12, 18, 20, 26, 12, 12, 18, 12, 14, 14].map((wch) => ({ wch }));
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, sheet, "Bills");
 
@@ -188,6 +196,7 @@ export function downloadBillingImportTemplate() {
       "18% GST, Total Amount, Credit Note and Amount to be Received are all calculated automatically — don't add columns for those"
     ],
     ["TDS / SD / GST / Chq. Amt / GST Received", "Enter these directly — contract-specific, no fixed formula"],
+    ["1% Cess", "Only on bills that have it: the cess amount (1% of the Total Amount). Leave blank for bills without cess"],
     [],
     ["Import behaviour"],
     [
@@ -305,6 +314,7 @@ function parseBillingSheet(matrix: SheetMatrix): {
       basicAmountClaimed: cellNumberString(raw.basicAmountClaimed),
       basicAmountPassed: cellNumberString(raw.basicAmountPassed),
       tds: cellNumberString(raw.tds),
+      addCess: Number(cellNumberString(raw.cess)) ? "yes" : "",
       sdRetention: cellNumberString(raw.sdRetention),
       gstDeduction: cellNumberString(raw.gstDeduction),
       chequeAmount: cellNumberString(raw.chequeAmount),
@@ -313,6 +323,8 @@ function parseBillingSheet(matrix: SheetMatrix): {
     // Same auto-calc chain the Add Bill form uses as you type: claim -> GST/Total/Credit,
     // then TDS -> Amount to be Received, then Chq. Amt -> Amt Hold.
     form = applyAutoCalc(form, "basicAmountClaimed");
+    // The register's cess as it is, where the bill has one.
+    if (form.addCess) form = { ...form, cess: cellNumberString(raw.cess) };
     form = applyAutoCalc(form, "tds");
     form = applyAutoCalc(form, "chequeAmount");
 

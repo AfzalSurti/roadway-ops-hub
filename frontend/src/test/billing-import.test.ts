@@ -33,6 +33,16 @@ describe("importing the billing register", () => {
     expect(readBillingImportFile(register([]))).toEqual({ rows: [], errors: [] });
   });
 
+  it("takes the 1% Cess column off the amount to receive, only on bills that have it", () => {
+    const { rows } = readBillingImportFile(
+      file([["RA Bill No.", "Basic Amount Claimed", "Total Amount", "TDS", "1% Cess"], ["RA-01", 1000, 1180, 100, 11.8], ["RA-02", 1000, 1180, 100, _]])
+    );
+    expect(rows.map((r) => [r.form.raBillNo, r.form.addCess, r.form.cess, r.form.amountToReceive])).toEqual([
+      ["RA-01", "yes", "11.8", "1068.2"],
+      ["RA-02", "", "", "1080"]
+    ]);
+  });
+
   it("still reads a sheet whose headings are on the first row", () => {
     const { rows } = readBillingImportFile(file([headings, ["05/08/2025", "RA-12", _, _, 100000]]));
     expect(rows.map((r) => [r.form.raBillNo, r.form.totalAmount])).toEqual([["RA-12", "118000"]]);

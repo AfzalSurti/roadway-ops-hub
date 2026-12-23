@@ -17,6 +17,7 @@ type BillingEntryFields = {
   creditGst?: number;
   creditTotal?: number;
   tds?: number;
+  cess?: number;
   sdRetention?: number;
   gstDeduction?: number;
   amountToReceive?: number;
@@ -45,6 +46,7 @@ const NUMERIC_FIELDS = [
   "creditGst",
   "creditTotal",
   "tds",
+  "cess",
   "sdRetention",
   "gstDeduction",
   "amountToReceive",
