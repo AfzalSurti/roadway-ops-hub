@@ -11,7 +11,7 @@ export const salesPlanRepository = {
         name: true,
         requisitionForm: { select: { clientName: true, amountOfWorkOrder: true, workOrderValue: true } },
         billingEntries: { select: { date: true, basicAmountPassed: true } },
-        salesPlans: { where: { financialYear }, select: { amounts: true } }
+        salesPlans: { where: { financialYear }, select: { amounts: true, uptoDateSale: true } }
       },
       orderBy: { projectNumber: "asc" }
     });
@@ -25,12 +25,13 @@ export const salesPlanRepository = {
     return prisma.projectRequisitionForm.update({ where: { projectId }, data });
   },
 
-  save(projectId: string, financialYear: number, amounts: number[]) {
+  /** `uptoDateSale` undefined leaves it as it is; null goes back to the bills. */
+  save(projectId: string, financialYear: number, amounts: number[], uptoDateSale?: number | null) {
     return prisma.projectSalesPlan.upsert({
       where: { projectId_financialYear: { projectId, financialYear } },
-      create: { projectId, financialYear, amounts },
-      update: { amounts },
-      select: { amounts: true }
+      create: { projectId, financialYear, amounts, uptoDateSale: uptoDateSale ?? null },
+      update: { amounts, uptoDateSale },
+      select: { amounts: true, uptoDateSale: true }
     });
   }
 };

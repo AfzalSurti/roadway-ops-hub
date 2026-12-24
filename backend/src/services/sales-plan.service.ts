@@ -18,9 +18,9 @@ function checkYear(financialYear: number) {
 }
 
 /**
- * Financial Planning rows for the year starting 1 April `financialYear`. Nothing billed is typed in: the
- * sale up to date and each month's billing come from the bills' passed amount (without GST), by bill date. A bill the client has
- * not passed yet counts as nothing until it is passed.
+ * Financial Planning rows for the year starting 1 April `financialYear`. The sale up to date is worked out
+ * from the bills unless one was typed in for the year. Each month's billing comes from the bills' passed amount
+ * (without GST), by bill date. A bill the client has not passed yet counts as nothing until it is passed.
  */
 export function buildSalesPlanRows(projects: ProjectWithBills[], financialYear: number) {
   const start = Date.UTC(financialYear, 3, 1);
@@ -36,7 +36,8 @@ export function buildSalesPlanRows(projects: ProjectWithBills[], financialYear: 
       // April is month 3 of the calendar and the first of the financial year.
       else if (time < end) billed[(bill.date!.getUTCMonth() + 9) % 12] += amount;
     }
-    const saved = project.salesPlans[0]?.amounts ?? [];
+    const plan = project.salesPlans[0];
+    const saved = plan?.amounts ?? [];
     const form = project.requisitionForm!;
     return {
       projectId: project.id,
@@ -44,7 +45,8 @@ export function buildSalesPlanRows(projects: ProjectWithBills[], financialYear: 
       projectName: project.name,
       clientName: form.clientName,
       projectCost: round2(money(form.amountOfWorkOrder || form.workOrderValue)),
-      uptoDateSale: round2(uptoDateSale),
+      uptoDateSale: round2(plan?.uptoDateSale ?? uptoDateSale),
+      uptoDateSaleFromBills: round2(uptoDateSale),
       billed: billed.map(round2),
       planned: Array.from({ length: 12 }, (_, i) => saved[i] ?? 0)
     };
@@ -57,8 +59,13 @@ export const salesPlanService = {
     return buildSalesPlanRows(await salesPlanRepository.listProjects(financialYear), financialYear);
   },
 
-  /** The months' plan; from the Edit form also the client and project cost, which the requisition form keeps. */
-  async save(projectId: string, financialYear: number, amounts: number[], details: { clientName?: string; projectCost?: number } = {}) {
+  /** The months' plan, the typed sale up to date, and the client and project cost (kept on the requisition form). */
+  async save(
+    projectId: string,
+    financialYear: number,
+    amounts: number[],
+    details: { clientName?: string; projectCost?: number; uptoDateSale?: number | null } = {}
+  ) {
     checkYear(financialYear);
     const project = await salesPlanRepository.findProject(projectId);
     if (!project) throw notFound("Project not found");
@@ -69,6 +76,7 @@ export const salesPlanService = {
         amountOfWorkOrder: details.projectCost === undefined ? undefined : round2(details.projectCost).toFixed(2)
       });
     }
-    return salesPlanRepository.save(projectId, financialYear, amounts.map(round2));
+    const uptoDateSale = details.uptoDateSale == null ? details.uptoDateSale : round2(details.uptoDateSale);
+    return salesPlanRepository.save(projectId, financialYear, amounts.map(round2), uptoDateSale);
   }
 };

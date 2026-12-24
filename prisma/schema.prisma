@@ -1283,6 +1283,8 @@ model ProjectSalesPlan {
   financialYear Int
   /// 12 amounts, April first and March last.
   amounts       Float[]
+  /// Sale up to 31 March before the year, as typed in; null = worked out from the bills.
+  uptoDateSale  Float?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
   project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)

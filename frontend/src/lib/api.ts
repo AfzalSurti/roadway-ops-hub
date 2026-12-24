@@ -1560,7 +1560,7 @@ export const api = {
     projectId: string,
     financialYear: number,
     amounts: number[],
-    details?: { clientName: string; projectCost: number }
+    details: { clientName?: string; projectCost?: number; uptoDateSale?: number | null } = {}
   ) {
     return request<{ amounts: number[] }>(`/sales-plan/${financialYear}/${projectId}`, {
       method: "PUT",

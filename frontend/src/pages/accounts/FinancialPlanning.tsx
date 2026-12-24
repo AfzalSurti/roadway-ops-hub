@@ -18,10 +18,26 @@ const yearOf = (date: Date) => (date.getMonth() >= 3 ? date.getFullYear() : date
 const sum = (values: number[]) => Math.round(values.reduce((s, v) => s + v, 0) * 100) / 100;
 const monthLabel = (year: number, i: number) => `${MONTHS[i]}-${twoDigits(i < 9 ? year : year + 1)}`;
 
-/** A row's totals with the plan as typed: Total for the year, and Due = cost - sale up to date - this year's total. */
-function totalsOf(row: SalesPlanRow, planned: number[]) {
+/** A row's totals as typed: Total for the year, and Due = cost - sale up to date - this year's total. */
+function totalsOf(cost: number, upto: number, planned: number[]) {
   const total = sum(planned);
-  return { total, due: Math.round((row.projectCost - row.uptoDateSale - total) * 100) / 100 };
+  return { total, due: Math.round((cost - upto - total) * 100) / 100 };
+}
+
+/** The sale up to date as typed: blank goes back to the bills. */
+const uptoFromText = (row: SalesPlanRow, text: string) => (text.trim() === "" ? row.uptoDateSaleFromBills : Number(text) || 0);
+
+/** What to send for a typed cost and sale up to date: only what changed. Blank sale up to date = the bills again. */
+function changedFigures(row: SalesPlanRow, costText: string | undefined, uptoText: string | undefined) {
+  const out: { projectCost?: number; uptoDateSale?: number | null } = {};
+  if (costText !== undefined && (Number(costText) || 0) !== row.projectCost) out.projectCost = Number(costText) || 0;
+  if (uptoText !== undefined) {
+    const typedBefore = row.uptoDateSale !== row.uptoDateSaleFromBills;
+    if (uptoText.trim() === "") {
+      if (typedBefore) out.uptoDateSale = null;
+    } else if ((Number(uptoText) || 0) !== row.uptoDateSale) out.uptoDateSale = Number(uptoText) || 0;
+  }
+  return out;
 }
 
 function formatDate(value: string | null) {
@@ -34,12 +50,14 @@ function formatDate(value: string | null) {
 /** Sticky left columns: they stay in view while the months slide. Widths are fixed so the offsets line up. */
 const STICKY = ["sticky left-0 w-12 min-w-12", "sticky left-12 w-36 min-w-36", "sticky left-48 w-56 min-w-56"];
 
-/** Sales plan for a financial year: what each project has billed so far comes from its bills; only the months' plan is typed. */
+/** Sales plan for a financial year: project cost, sale up to date and each month's plan are typed; Due follows. */
 export default function AccountsFinancialPlanning() {
   const queryClient = useQueryClient();
   const [year, setYear] = useState(() => yearOf(new Date()));
   /** Months being typed, by project; saved with Save Plan. */
   const [drafts, setDrafts] = useState<Record<string, string[]>>({});
+  /** Project cost and sale up to date being typed, by project; saved with Save Plan. */
+  const [figures, setFigures] = useState<Record<string, { cost?: string; upto?: string }>>({});
   const [openId, setOpenId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
 
@@ -54,23 +72,38 @@ export default function AccountsFinancialPlanning() {
   });
 
   const plannedOf = (row: SalesPlanRow) => drafts[row.projectId]?.map((v) => Number(v) || 0) ?? row.planned;
+  const costOf = (row: SalesPlanRow) => {
+    const text = figures[row.projectId]?.cost;
+    return text === undefined ? row.projectCost : Number(text) || 0;
+  };
+  const uptoOf = (row: SalesPlanRow) => {
+    const text = figures[row.projectId]?.upto;
+    return text === undefined ? row.uptoDateSale : uptoFromText(row, text);
+  };
+  const figuresOf = (row: SalesPlanRow) => changedFigures(row, figures[row.projectId]?.cost, figures[row.projectId]?.upto);
+  const setFigure = (row: SalesPlanRow, key: "cost" | "upto", value: string) =>
+    setFigures((prev) => ({ ...prev, [row.projectId]: { ...prev[row.projectId], [key]: value } }));
   const filters = useProjectFilters(
     rows,
     (row) => row.projectNumber,
     (row) => `${row.projectNumber} ${row.clientName} ${row.projectName ?? ""}`
   );
   const shown = filters.filtered;
-  const changed = rows.filter((row) => drafts[row.projectId] && plannedOf(row).some((v, i) => v !== row.planned[i]));
+  const changed = rows.filter(
+    (row) =>
+      (drafts[row.projectId] && plannedOf(row).some((v, i) => v !== row.planned[i])) || Object.keys(figuresOf(row)).length > 0
+  );
   const openRow = rows.find((row) => row.projectId === openId) ?? null;
   const editRow = rows.find((row) => row.projectId === editId) ?? null;
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      for (const row of changed) await api.saveSalesPlan(row.projectId, year, plannedOf(row));
+      for (const row of changed) await api.saveSalesPlan(row.projectId, year, plannedOf(row), figuresOf(row));
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["sales-plan", year] });
       setDrafts({});
+      setFigures({});
       toast.success("Plan saved");
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Could not save the plan")
@@ -82,23 +115,25 @@ export default function AccountsFinancialPlanning() {
       return { ...prev, [row.projectId]: months.map((v, i) => (i === month ? value : v)) };
     });
 
-  /** After the Edit form saves a project, its months come from the server again. */
+  /** After the Edit form saves a project, its figures and months come from the server again. */
   const onEdited = async (projectId: string) => {
-    setDrafts((prev) => {
+    const without = <T,>(prev: Record<string, T>) => {
       const next = { ...prev };
       delete next[projectId];
       return next;
-    });
+    };
+    setDrafts(without);
+    setFigures(without);
     await queryClient.invalidateQueries({ queryKey: ["sales-plan", year] });
   };
 
   const label = `${year}-${twoDigits(year + 1)}`;
   const grand = shown.reduce(
     (acc, row) => {
-      const { total, due } = totalsOf(row, plannedOf(row));
+      const { total, due } = totalsOf(costOf(row), uptoOf(row), plannedOf(row));
       return {
-        cost: acc.cost + row.projectCost,
-        upto: acc.upto + row.uptoDateSale,
+        cost: acc.cost + costOf(row),
+        upto: acc.upto + uptoOf(row),
         months: acc.months.map((v, i) => v + plannedOf(row)[i]),
         total: acc.total + total,
         due: acc.due + due
@@ -114,7 +149,7 @@ export default function AccountsFinancialPlanning() {
           <CalendarRange className="h-6 w-6" /> Financial Planning
         </h1>
         <p className="page-subtitle">
-          Sales plan for a year. Project cost and the sale up to date come from each project's bills — only type each month's plan.
+          Sales plan for a year. Type the project cost, the sale up to date and each month's plan — Due works out as you type.
         </p>
       </div>
 
@@ -126,6 +161,7 @@ export default function AccountsFinancialPlanning() {
             onChange={(e) => {
               if (changed.length && !window.confirm("Leave without saving the plan you typed?")) return;
               setDrafts({});
+              setFigures({});
               setYear(Number(e.target.value));
             }}
             className="px-4 py-2.5 rounded-xl bg-secondary/50 border border-border/50"
@@ -141,8 +177,8 @@ export default function AccountsFinancialPlanning() {
           </select>
         </label>
         <p className="text-xs text-muted-foreground mr-auto">
-          Amounts are without GST. Under each month is what was actually billed in it. Click a project to see all its details;
-          drag the table sideways to slide through the months.
+          Amounts are without GST. Upto Date Sale starts from the bills; type over it to change it, clear it to go back to the
+          bills. Click a project to see all its details; drag the table sideways to slide through the months.
         </p>
         <Button className="gap-1.5" disabled={!changed.length || saveMutation.isPending} onClick={() => saveMutation.mutate()}>
           {saveMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
@@ -201,7 +237,9 @@ export default function AccountsFinancialPlanning() {
               <tbody>
                 {shown.map((row, index) => {
                   const planned = plannedOf(row);
-                  const { total, due } = totalsOf(row, planned);
+                  const cost = costOf(row);
+                  const upto = uptoOf(row);
+                  const { total, due } = totalsOf(cost, upto, planned);
                   return (
                     <tr
                       key={row.projectId}
@@ -231,8 +269,34 @@ export default function AccountsFinancialPlanning() {
                         <span className="block">{row.clientName || "—"}</span>
                         {row.projectName ? <span className="block text-xs text-muted-foreground truncate">{row.projectName}</span> : null}
                       </td>
-                      <td className="border-t border-border/20 p-2 text-right tabular-nums">{formatRupees(row.projectCost)}</td>
-                      <td className="border-t border-border/20 p-2 text-right tabular-nums">{formatRupees(row.uptoDateSale)}</td>
+                      <td className="border-t border-border/20 p-1">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          aria-label={`Project cost, ${row.projectNumber}`}
+                          className="w-36 px-2 py-1 rounded-lg bg-secondary/50 border border-border/50 text-right tabular-nums"
+                          value={figures[row.projectId]?.cost ?? (row.projectCost ? String(row.projectCost) : "")}
+                          onChange={(e) => setFigure(row, "cost", e.target.value)}
+                        />
+                        <span className="block text-right text-xs text-muted-foreground">{formatRupees(cost)}</span>
+                      </td>
+                      <td className="border-t border-border/20 p-1">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          aria-label={`Upto date sale, ${row.projectNumber}`}
+                          title="Clear it to take the sale up to date from the bills again"
+                          className="w-36 px-2 py-1 rounded-lg bg-secondary/50 border border-border/50 text-right tabular-nums"
+                          value={figures[row.projectId]?.upto ?? (row.uptoDateSale ? String(row.uptoDateSale) : "")}
+                          onChange={(e) => setFigure(row, "upto", e.target.value)}
+                        />
+                        <span className="block text-right text-xs text-muted-foreground">
+                          {formatRupees(upto)}
+                          {upto !== row.uptoDateSaleFromBills ? ` · bills ${formatRupees(row.uptoDateSaleFromBills)}` : ""}
+                        </span>
+                      </td>
                       <td className={`border-t border-border/20 p-2 text-right tabular-nums font-medium ${due < 0 ? "text-destructive" : ""}`}>
                         {formatRupees(due)}
                       </td>
@@ -248,9 +312,6 @@ export default function AccountsFinancialPlanning() {
                             value={drafts[row.projectId]?.[i] ?? (row.planned[i] ? String(row.planned[i]) : "")}
                             onChange={(e) => setMonth(row, i, e.target.value)}
                           />
-                          {row.billed[i] ? (
-                            <span className="block text-right text-xs text-muted-foreground">Billed {formatRupees(row.billed[i])}</span>
-                          ) : null}
                         </td>
                       ))}
                     </tr>
@@ -283,6 +344,8 @@ export default function AccountsFinancialPlanning() {
         <ProjectDetails
           row={openRow}
           year={year}
+          cost={costOf(openRow)}
+          upto={uptoOf(openRow)}
           planned={plannedOf(openRow)}
           onClose={() => setOpenId(null)}
           onEdit={() => setEditId(openRow.projectId)}
@@ -293,6 +356,8 @@ export default function AccountsFinancialPlanning() {
           key={editRow.projectId}
           row={editRow}
           year={year}
+          cost={costOf(editRow)}
+          upto={uptoOf(editRow)}
           planned={plannedOf(editRow)}
           onClose={() => setEditId(null)}
           onSaved={() => onEdited(editRow.projectId)}
@@ -306,12 +371,16 @@ export default function AccountsFinancialPlanning() {
 function ProjectDetails({
   row,
   year,
+  cost,
+  upto,
   planned,
   onClose,
   onEdit
 }: {
   row: SalesPlanRow;
   year: number;
+  cost: number;
+  upto: number;
   planned: number[];
   onClose: () => void;
   onEdit: () => void;
@@ -320,15 +389,15 @@ function ProjectDetails({
     queryKey: ["billing-entries", row.projectId],
     queryFn: () => api.getProjectBillingEntries(row.projectId)
   });
-  const { total, due } = totalsOf(row, planned);
+  const { total, due } = totalsOf(cost, upto, planned);
   const billedTotal = sum(row.billed);
   const figures: Array<[string, number, boolean?]> = [
-    ["Project Cost (Fees)", row.projectCost],
-    [`Upto Date Sale (31.03.${twoDigits(year)})`, row.uptoDateSale],
+    ["Project Cost (Fees)", cost],
+    [`Upto Date Sale (31.03.${twoDigits(year)})`, upto],
     [`Plan ${year}-${twoDigits(year + 1)}`, total],
     [`Billed ${year}-${twoDigits(year + 1)}`, billedTotal],
     ["Due", due, due < 0],
-    ["Balance after billing", Math.round((row.projectCost - row.uptoDateSale - billedTotal) * 100) / 100]
+    ["Balance after billing", Math.round((cost - upto - billedTotal) * 100) / 100]
   ];
 
   return (
@@ -446,27 +515,34 @@ function ProjectDetails({
 function EditPlanDialog({
   row,
   year,
+  cost,
+  upto,
   planned,
   onClose,
   onSaved
 }: {
   row: SalesPlanRow;
   year: number;
+  cost: number;
+  upto: number;
   planned: number[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
   const [clientName, setClientName] = useState(row.clientName);
-  const [projectCost, setProjectCost] = useState(row.projectCost ? String(row.projectCost) : "");
+  const [projectCost, setProjectCost] = useState(cost ? String(cost) : "");
+  const [uptoText, setUptoText] = useState(upto ? String(upto) : "");
   const [months, setMonths] = useState(() => planned.map((v) => (v ? String(v) : "")));
+  const amounts = months.map((v) => Number(v) || 0);
+  const { due } = totalsOf(Number(projectCost) || 0, uptoFromText(row, uptoText), amounts);
 
   const save = useMutation({
     mutationFn: () =>
       api.saveSalesPlan(
         row.projectId,
         year,
-        months.map((v) => Number(v) || 0),
-        { clientName: clientName.trim(), projectCost: Number(projectCost) || 0 }
+        amounts,
+        { clientName: clientName.trim(), projectCost: Number(projectCost) || 0, ...changedFigures(row, undefined, uptoText) }
       ),
     onSuccess: async () => {
       await onSaved();
@@ -483,7 +559,7 @@ function EditPlanDialog({
         <DialogHeader>
           <DialogTitle>Edit {row.projectNumber}</DialogTitle>
           <DialogDescription>
-            Client, project cost (without GST) and the plan for {year}-{twoDigits(year + 1)}.
+            Client, project cost and sale up to date (without GST), and the plan for {year}-{twoDigits(year + 1)}.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -509,6 +585,24 @@ function EditPlanDialog({
                 onChange={(e) => setProjectCost(e.target.value)}
               />
             </label>
+            <label className="text-sm font-medium space-y-1">
+              <span className="block">Upto Date Sale (31.03.{twoDigits(year)})</span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                className={`${inputClass} text-right tabular-nums`}
+                value={uptoText}
+                onChange={(e) => setUptoText(e.target.value)}
+              />
+              <span className="block text-xs font-normal text-muted-foreground">
+                From the bills: {formatRupees(row.uptoDateSaleFromBills)} — clear it to use the bills
+              </span>
+            </label>
+            <div className="text-sm font-medium space-y-1">
+              <span className="block">Due</span>
+              <p className={`px-3 py-2 text-right tabular-nums ${due < 0 ? "text-destructive" : ""}`}>{formatRupees(due)}</p>
+            </div>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {MONTHS.map((month, i) => (
@@ -522,7 +616,6 @@ function EditPlanDialog({
                   value={months[i]}
                   onChange={(e) => setMonths((prev) => prev.map((v, j) => (j === i ? e.target.value : v)))}
                 />
-                {row.billed[i] ? <span className="block text-xs font-normal text-muted-foreground">Billed {formatRupees(row.billed[i])}</span> : null}
               </label>
             ))}
           </div>

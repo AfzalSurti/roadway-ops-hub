@@ -10,6 +10,8 @@ import { api } from "@/lib/api";
 
 vi.mock("../../../backend/src/prisma/client", () => ({ prisma: {} }));
 
+const MONTH_NAMES = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
+
 const bill = (date: string | null, basicAmountClaimed: number, basicAmountPassed = 0) => ({
   date: date ? new Date(`${date}T12:00:00.000Z`) : null,
   basicAmountClaimed,
@@ -35,7 +37,7 @@ it("takes the sale up to date and each month's billing from the bills' passed am
           bill("2028-03-31", 5, 5),
           bill("2028-04-01", 999, 999)
         ],
-        salesPlans: [{ amounts: [8, 8, 8] }]
+        salesPlans: [{ amounts: [8, 8, 8], uptoDateSale: null }]
       }
     ] as any,
     2027
@@ -47,6 +49,7 @@ it("takes the sale up to date and each month's billing from the bills' passed am
     clientName: "MoRTH Adilabad",
     projectCost: 82500000,
     uptoDateSale: 483,
+    uptoDateSaleFromBills: 483,
     billed: [10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5],
     planned: [8, 8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   });
@@ -66,6 +69,7 @@ it("works out the year's total and what is due as the months are typed, and save
     clientName: "MoRTH Adilabad",
     projectCost: 825,
     uptoDateSale: 483,
+    uptoDateSaleFromBills: 483,
     billed: [10, ...Array(11).fill(0)],
     planned: Array(12).fill(0)
   };
@@ -79,15 +83,15 @@ it("works out the year's total and what is due as the months are typed, and save
     </QueryClientProvider>
   );
   const line = (await screen.findByText("GSAE2501R")).closest("tr")!;
-  expect(within(line).getByText("Billed 10")).toBeInTheDocument();
+  expect(within(line).queryByText("Billed 10")).not.toBeInTheDocument();
   for (let i = 0; i < 12; i++) {
-    fireEvent.change(within(line).getAllByRole("spinbutton")[i], { target: { value: "8" } });
+    fireEvent.change(within(line).getByLabelText(`${MONTH_NAMES[i]} plan, GSAE2501R`), { target: { value: "8" } });
   }
   expect(within(line).getByText("96")).toBeInTheDocument();
   // Due: 825 - 483 - 96.
   expect(within(line).getByText("246")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Save Plan \(1\)/ }));
-  await waitFor(() => expect(save).toHaveBeenCalledWith("p1", expect.any(Number), Array(12).fill(8)));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("p1", expect.any(Number), Array(12).fill(8), {}));
 });
 
 const planRow = {
@@ -97,6 +101,7 @@ const planRow = {
   clientName: "",
   projectCost: 825,
   uptoDateSale: 483,
+  uptoDateSaleFromBills: 483,
   billed: [10, ...Array(11).fill(0)],
   planned: [5, ...Array(11).fill(0)]
 };
@@ -119,7 +124,7 @@ it("edits a project's client, cost and months together from its Edit button", as
   const dialog = await screen.findByRole("dialog");
   fireEvent.change(within(dialog).getByLabelText("Client Name"), { target: { value: "  MoRTH Adilabad " } });
   fireEvent.change(within(dialog).getByLabelText("Project Cost (Fees)"), { target: { value: "900" } });
-  fireEvent.change(within(dialog).getAllByRole("spinbutton")[2], { target: { value: "7" } });
+  fireEvent.change(within(dialog).getAllByRole("spinbutton")[3], { target: { value: "7" } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() =>
     expect(save).toHaveBeenCalledWith("p1", expect.any(Number), [5, 7, ...Array(10).fill(0)], {
@@ -146,4 +151,48 @@ it("opens all of a project's details and bills when it is clicked", async () => 
 it("keeps the client and cost on the plan's save only when they are sent", () => {
   expect(salesPlanSchema.safeParse({ amounts: Array(12).fill(0), clientName: "NHAI", projectCost: 900 }).success).toBe(true);
   expect(salesPlanSchema.safeParse({ amounts: Array(12).fill(0), projectCost: -1 }).success).toBe(false);
+});
+
+it("uses a sale up to date typed in for the year in place of the bills'", () => {
+  const [row] = buildSalesPlanRows(
+    [
+      {
+        id: "p1",
+        projectNumber: "GSAE2501R",
+        name: "Adilabad",
+        requisitionForm: { clientName: "", amountOfWorkOrder: "1000", workOrderValue: "" },
+        billingEntries: [bill("2025-11-25", 300, 300)],
+        salesPlans: [{ amounts: [], uptoDateSale: 450 }]
+      }
+    ] as any,
+    2027
+  );
+  expect(row.uptoDateSale).toBe(450);
+  expect(row.uptoDateSaleFromBills).toBe(300);
+  expect(salesPlanSchema.safeParse({ amounts: Array(12).fill(0), uptoDateSale: null }).success).toBe(true);
+});
+
+it("types the project cost and sale up to date in the table, works out Due, and saves only what changed", async () => {
+  vi.spyOn(api, "getSalesPlan").mockResolvedValue([
+    { ...planRow, projectId: "p1", projectNumber: "GSAE2501R" },
+    { ...planRow, projectId: "p2", projectNumber: "GSAE2502R", uptoDateSale: 600 }
+  ]);
+  const save = vi.spyOn(api, "saveSalesPlan").mockResolvedValue({ amounts: [] });
+  save.mockClear();
+  renderPlan();
+  const line = (await screen.findByText("GSAE2501R")).closest("tr")!;
+  fireEvent.change(within(line).getByLabelText("Project cost, GSAE2501R"), { target: { value: "1000" } });
+  fireEvent.change(within(line).getByLabelText("Upto date sale, GSAE2501R"), { target: { value: "500" } });
+  // Due: 1000 - 500 - 5 planned.
+  expect(within(line).getByText("495")).toBeInTheDocument();
+
+  // p2's sale up to date was typed before (600, the bills say 483): clearing it goes back to the bills.
+  const other = screen.getByText("GSAE2502R").closest("tr")!;
+  fireEvent.change(within(other).getByLabelText("Upto date sale, GSAE2502R"), { target: { value: "" } });
+  expect(within(other).getByText("337")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: /Save Plan \(2\)/ }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(save).toHaveBeenCalledWith("p1", expect.any(Number), planRow.planned, { projectCost: 1000, uptoDateSale: 500 });
+  expect(save).toHaveBeenCalledWith("p2", expect.any(Number), planRow.planned, { uptoDateSale: null });
 });

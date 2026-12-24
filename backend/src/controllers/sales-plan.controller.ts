@@ -10,7 +10,8 @@ export const salesPlanController = {
   async save(req: Request, res: Response) {
     const result = await salesPlanService.save(req.params.projectId, Number(req.params.financialYear), req.body.amounts, {
       clientName: req.body.clientName,
-      projectCost: req.body.projectCost
+      projectCost: req.body.projectCost,
+      uptoDateSale: req.body.uptoDateSale
     });
     return sendSuccess(res, result);
   }

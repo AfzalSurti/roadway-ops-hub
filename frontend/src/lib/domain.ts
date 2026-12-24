@@ -733,8 +733,10 @@ export type SalesPlanRow = {
   clientName: string;
   /** Work order value without GST. */
   projectCost: number;
-  /** Claimed (without GST) in bills dated before 1 April of the year, or with no date. */
+  /** Sale up to 31 March before the year: as typed in for the year, else passed (without GST) in bills dated before it or with no date. */
   uptoDateSale: number;
+  /** The sale up to date worked out from the bills; differs from uptoDateSale when one was typed in. */
+  uptoDateSaleFromBills: number;
   /** Claimed in bills dated in each month, April first. */
   billed: number[];
   /** Typed-in plan for each month, April first. */
