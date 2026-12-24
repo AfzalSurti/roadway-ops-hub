@@ -12,6 +12,7 @@ import {
 import { api } from "@/lib/api";
 import type { ProjectBillingEntry, ProjectBillingSummaryRow } from "@/lib/domain";
 import { BillFormFields, billFormFromEntry } from "@/components/billing/BillFormFields";
+import { ProjectFilterBar, useProjectFilters } from "@/components/ProjectBrowser";
 import { Landmark, Loader2 } from "lucide-react";
 
 function money(value: number) {
@@ -48,7 +49,25 @@ export function ProjectBillingSummarySection({
   });
 
   const rows = data?.rows ?? [];
-  const grandTotal = data?.grandTotal;
+  const filters = useProjectFilters(
+    rows,
+    (row) => row.projectNumber ?? "",
+    (row) => `${row.projectNumber ?? ""} ${row.projectName}`
+  );
+  const shown = filters.filtered;
+  // The total is of the projects shown, so it follows the filters.
+  const grandTotal = shown.reduce(
+    (acc, row) => ({
+      billsCount: acc.billsCount + row.billsCount,
+      billsPassedCount: acc.billsPassedCount + row.billsPassedCount,
+      billsRemainingCount: acc.billsRemainingCount + row.billsRemainingCount,
+      basicAmountClaimed: acc.basicAmountClaimed + row.basicAmountClaimed,
+      totalAmount: acc.totalAmount + row.totalAmount,
+      chequeAmount: acc.chequeAmount + row.chequeAmount,
+      remainingAmount: acc.remainingAmount + row.remainingAmount
+    }),
+    { billsCount: 0, billsPassedCount: 0, billsRemainingCount: 0, basicAmountClaimed: 0, totalAmount: 0, chequeAmount: 0, remainingAmount: 0 }
+  );
 
   return (
     <div className="glass-panel p-5 mb-6">
@@ -68,45 +87,49 @@ export function ProjectBillingSummarySection({
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted-foreground py-4 text-center">No bills recorded yet.</p>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border/40">
-          <table className="w-full text-sm min-w-[900px]">
-            <thead>
-              <tr className="bg-secondary/30 text-muted-foreground">
-                <th className="p-3 text-left font-medium">Project No.</th>
-                <th className="p-3 text-left font-medium">Project Name</th>
-                <th className="p-3 text-right font-medium">Bills Created</th>
-                <th className="p-3 text-right font-medium">Bills Passed</th>
-                <th className="p-3 text-right font-medium">Bills Remaining</th>
-                <th className="p-3 text-right font-medium">Total Claimed</th>
-                <th className="p-3 text-right font-medium">Total Amount</th>
-                <th className="p-3 text-right font-medium">Received</th>
-                <th className="p-3 text-right font-medium">Remaining Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr
-                  key={row.projectId}
-                  className="border-t border-border/20 hover:bg-secondary/20 cursor-pointer"
-                  onClick={() => (onSelectProject ? onSelectProject(row.projectId) : setOpenProject(row))}
-                >
-                  <td className="p-3 font-mono text-xs">{row.projectNumber || "—"}</td>
-                  <td className="p-3">{row.projectName}</td>
-                  <td className="p-3 text-right tabular-nums">{row.billsCount}</td>
-                  <td className="p-3 text-right tabular-nums text-emerald-600">{row.billsPassedCount}</td>
-                  <td className="p-3 text-right tabular-nums text-amber-600">{row.billsRemainingCount}</td>
-                  <td className="p-3 text-right tabular-nums">{money(row.basicAmountClaimed)}</td>
-                  <td className="p-3 text-right tabular-nums">{money(row.totalAmount)}</td>
-                  <td className="p-3 text-right tabular-nums">{money(row.chequeAmount)}</td>
-                  <td className="p-3 text-right tabular-nums">{money(row.remainingAmount)}</td>
+        <>
+          <ProjectFilterBar filters={filters} total={rows.length} placeholder="Search project number or name..." />
+          {shown.length === 0 ? (
+            <p className="text-sm text-muted-foreground py-4 text-center">No projects match these filters.</p>
+          ) : (
+          <div className="overflow-x-auto rounded-xl border border-border/40">
+            <table className="w-full text-sm min-w-[900px]">
+              <thead>
+                <tr className="bg-secondary/30 text-muted-foreground">
+                  <th className="p-3 text-left font-medium">Project No.</th>
+                  <th className="p-3 text-left font-medium">Project Name</th>
+                  <th className="p-3 text-right font-medium">Bills Created</th>
+                  <th className="p-3 text-right font-medium">Bills Passed</th>
+                  <th className="p-3 text-right font-medium">Bills Remaining</th>
+                  <th className="p-3 text-right font-medium">Total Claimed</th>
+                  <th className="p-3 text-right font-medium">Total Amount</th>
+                  <th className="p-3 text-right font-medium">Received</th>
+                  <th className="p-3 text-right font-medium">Remaining Amount</th>
                 </tr>
-              ))}
-            </tbody>
-            {grandTotal ? (
+              </thead>
+              <tbody>
+                {shown.map((row) => (
+                  <tr
+                    key={row.projectId}
+                    className="border-t border-border/20 hover:bg-secondary/20 cursor-pointer"
+                    onClick={() => (onSelectProject ? onSelectProject(row.projectId) : setOpenProject(row))}
+                  >
+                    <td className="p-3 font-mono text-xs">{row.projectNumber || "—"}</td>
+                    <td className="p-3">{row.projectName}</td>
+                    <td className="p-3 text-right tabular-nums">{row.billsCount}</td>
+                    <td className="p-3 text-right tabular-nums text-emerald-600">{row.billsPassedCount}</td>
+                    <td className="p-3 text-right tabular-nums text-amber-600">{row.billsRemainingCount}</td>
+                    <td className="p-3 text-right tabular-nums">{money(row.basicAmountClaimed)}</td>
+                    <td className="p-3 text-right tabular-nums">{money(row.totalAmount)}</td>
+                    <td className="p-3 text-right tabular-nums">{money(row.chequeAmount)}</td>
+                    <td className="p-3 text-right tabular-nums">{money(row.remainingAmount)}</td>
+                  </tr>
+                ))}
+              </tbody>
               <tfoot>
                 <tr className="border-t-2 border-border/50 bg-secondary/30 font-semibold">
                   <td className="p-3" colSpan={2}>
-                    Total ({grandTotal.billsCount} bills)
+                    Total ({shown.length} projects)
                   </td>
                   <td className="p-3 text-right tabular-nums">{grandTotal.billsCount}</td>
                   <td className="p-3 text-right tabular-nums">{grandTotal.billsPassedCount}</td>
@@ -117,9 +140,10 @@ export function ProjectBillingSummarySection({
                   <td className="p-3 text-right tabular-nums">{money(grandTotal.remainingAmount)}</td>
                 </tr>
               </tfoot>
-            ) : null}
-          </table>
-        </div>
+            </table>
+          </div>
+          )}
+        </>
       )}
 
       <Dialog open={Boolean(openProject)} onOpenChange={(open) => !open && setOpenProject(null)}>
