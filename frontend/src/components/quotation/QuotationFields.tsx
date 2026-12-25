@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Eye, Loader2, Paperclip, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Eye, Loader2, Paperclip, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,12 +10,15 @@ import { resolveAttachmentUrl } from "@/lib/attachments";
 import type { QuotationPaymentStage, QuotationScopeSection, QuotationTerms } from "@/lib/domain";
 import { formatRs, paymentGap, stageAmount } from "@/lib/quotation";
 
-export function Field({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
+export function Field({ label, children, wide, error }: { label: string; children: ReactNode; wide?: boolean; error?: string | false }) {
   return (
-    <label className={wide ? "block sm:col-span-2 lg:col-span-3" : "block"}>
-      <span className="mb-1 block text-xs text-muted-foreground">{label}</span>
-      {children}
-    </label>
+    <div className={wide ? "sm:col-span-2 lg:col-span-3" : undefined}>
+      <label className="block">
+        <span className="mb-1 block text-xs text-muted-foreground">{label}</span>
+        {children}
+      </label>
+      {error ? <p role="alert" className="mt-1 text-xs text-destructive">{error}</p> : null}
+    </div>
   );
 }
 
@@ -31,9 +34,38 @@ export function Section({ title, action, children }: { title: string; action?: R
   );
 }
 
+/** "Rs. 15,00,000/-" as "1500000"; null when it is not a number. */
+function plainNumber(text: string) {
+  const plain = text.replace(/rs\.?|\/-|[,\s₹]/gi, "");
+  return /^\d*\.?\d*$/.test(plain) ? plain : null;
+}
+
 export function NumberInput({ value, onChange, label }: { value: number; onChange: (value: number) => void; label: string }) {
+  // What is being typed; when done, the number shows with commas.
+  const [typed, setTyped] = useState<string | null>(null);
   return (
-    <Input type="number" min={0} step="any" aria-label={label} value={value || ""} onChange={(e) => onChange(Number(e.target.value))} />
+    <Input
+      inputMode="decimal"
+      aria-label={label}
+      value={typed ?? (value ? value.toLocaleString("en-IN", { maximumFractionDigits: 6 }) : "")}
+      onChange={(e) => {
+        const plain = plainNumber(e.target.value);
+        if (plain === null) return;
+        setTyped(e.target.value);
+        onChange(Number(plain) || 0);
+      }}
+      onBlur={() => setTyped(null)}
+    />
+  );
+}
+
+/** The short form shows first; everything already filled in stays behind this button. */
+export function MoreButton({ open, label, onClick }: { open: boolean; label: string; onClick: () => void }) {
+  return (
+    <Button type="button" variant="outline" className="w-full justify-between" aria-expanded={open} onClick={onClick}>
+      {open ? "Hide details" : label}
+      {open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+    </Button>
   );
 }
 

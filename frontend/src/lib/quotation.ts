@@ -153,7 +153,9 @@ export function serviceName(workCategory: string) {
   return WORK_CATEGORY_OPTIONS.find((o) => o.code === workCategory)?.label ?? workCategory;
 }
 
-export const subjectOf = (q: Pick<QuotationPayload, "workCategory" | "nameOfWork">) => `${serviceName(q.workCategory)} for "${q.nameOfWork}"`;
+/** What we are hired for. A vendor does only a part of it (a survey, boreholes), so there the name of work says it. */
+export const subjectOf = (q: Pick<QuotationPayload, "direction" | "workCategory" | "nameOfWork">) =>
+  q.direction === "INCOMING" ? `"${q.nameOfWork}"` : `${serviceName(q.workCategory)} for "${q.nameOfWork}"`;
 
 export function statusLabel(direction: QuotationDirection, status: QuotationStatus) {
   if (direction === "OUTGOING") return { DRAFT: "Draft", SENT: "Sent", WON: "Work Order received", LOST: "Lost" }[status];

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { AttachmentField, cleanScope, cleanTerms, Field, NumberInput, PaymentEditor, ScopeEditor, Section, TermsEditor } from "@/components/quotation/QuotationFields";
+import { AttachmentField, cleanScope, cleanTerms, Field, MoreButton, NumberInput, PaymentEditor, ScopeEditor, Section, TermsEditor } from "@/components/quotation/QuotationFields";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -24,6 +24,7 @@ export function WorkOrderDialog({ quotation, readOnly = false, onClose }: { quot
     enabled: !ours && !quotation.workOrder && Boolean(form.orderDate)
   });
   const orderNo = form.orderNo || next?.number || "";
+  const [showAll, setShowAll] = useState(readOnly);
   const gst = gstOf(form.amount, form.gstPercent);
   const difference = form.amount - quotation.amount;
 
@@ -43,7 +44,10 @@ export function WorkOrderDialog({ quotation, readOnly = false, onClose }: { quot
     if (!orderNo.trim()) return toast.error("Enter the Work Order No.");
     if (!form.orderDate) return toast.error("Enter the date");
     if (form.amount <= 0) return toast.error("Enter the work order amount");
-    if (form.terms.payment.some((s) => s.value && !s.description.trim())) return toast.error("Write what each payment stage is for");
+    if (form.terms.payment.some((s) => s.value && !s.description.trim())) {
+      setShowAll(true);
+      return toast.error("Write what each payment stage is for");
+    }
     save.mutate();
   };
 
@@ -85,6 +89,8 @@ export function WorkOrderDialog({ quotation, readOnly = false, onClose }: { quot
             </div>
             <AttachmentField label={ours ? "Client's letter" : "Signed copy"} value={form.letterUrl} onChange={(letterUrl) => set({ letterUrl })} />
           </Section>
+          {!readOnly ? <MoreButton open={showAll} label="More details: payment terms, scope, conditions (same as the quotation)" onClick={() => setShowAll(!showAll)} /> : null}
+          {showAll ? <>
           <Section title="Final Payment Terms">
             <PaymentEditor value={form.terms.payment} amount={form.amount} onChange={(payment) => set({ terms: { ...form.terms, payment } })} />
           </Section>
@@ -93,6 +99,7 @@ export function WorkOrderDialog({ quotation, readOnly = false, onClose }: { quot
             <TermsEditor value={form.terms} validityLabel="Other Terms" onChange={(terms) => set({ terms })} />
             <Field label="Remarks (not printed)"><Input value={form.remarks} onChange={(e) => set({ remarks: e.target.value })} /></Field>
           </Section>
+          </> : null}
         </fieldset>
         </div>
         <div className="flex justify-end gap-2 border-t border-border/40 px-5 py-3">

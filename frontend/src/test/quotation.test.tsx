@@ -13,6 +13,7 @@ import { quotationSchema, quotationWorkOrderSchema } from "../../../backend/src/
 import QuotationDashboard from "@/pages/quotation/Dashboard";
 import { api } from "@/lib/api";
 import type { QuotationItem } from "@/lib/domain";
+import { QUOTATION_SAMPLES } from "@/lib/quotation-samples";
 import { DD_TERMS, emptyQuotation, paymentGap, workOrderDraft } from "@/lib/quotation";
 import { buildQuotationPdf, buildVendorWorkOrderPdf } from "@/lib/quotation-pdf";
 
@@ -158,7 +159,13 @@ it("makes a new quotation with the next number and the Detailed Design format", 
   await within(dialog).findByDisplayValue("GDR/P/DD/26-27/38");
   fireEvent.change(within(dialog).getByLabelText("Name of Work"), { target: { value: "ROB at Ch. 1+220" } });
   fireEvent.change(within(dialog).getByLabelText("Client Name"), { target: { value: "Nithin Sai Constructions" } });
-  fireEvent.change(within(dialog).getByLabelText("Fee 1 amount"), { target: { value: "2500000" } });
+  // Forgotten: said in red under the box, and nothing is saved.
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save Quotation" }));
+  expect(within(dialog).getByRole("alert")).toHaveTextContent("Enter the amount");
+  expect(save).not.toHaveBeenCalled();
+  // Typed with commas, as people write it.
+  fireEvent.change(within(dialog).getByLabelText("Amount ₹ (before GST)"), { target: { value: "25,00,000" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: /More details/ }));
   expect(within(dialog).getByText("Stages add up to the full amount")).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole("button", { name: "Save Quotation" }));
   await waitFor(() => expect(save).toHaveBeenCalled());
@@ -196,3 +203,31 @@ it("shows HOD everything but lets HOD change nothing", async () => {
     expect(screen.queryByRole("button", { name, hidden: true })).toBeNull();
   }
 });
+
+it("saves each sample of our quotations and vendor quotations, and prints its letter", async () => {
+  vi.spyOn(api, "getQuotations").mockResolvedValue([]);
+  const save = vi.spyOn(api, "saveQuotation").mockResolvedValue(tuljapur);
+  show();
+  for (const { label, data } of QUOTATION_SAMPLES) {
+    save.mockClear();
+    const ours = data.direction === "OUTGOING";
+    fireEvent.click(await screen.findByRole("button", { name: ours ? "Our Quotations" : "Vendor Quotations" }));
+    fireEvent.click(screen.getByRole("button", { name: ours ? "New Quotation" : "Add Vendor Quotation" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: label }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save Quotation" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const payload = save.mock.calls[0][1];
+    expect(quotationSchema.safeParse(payload).success).toBe(true);
+    const amount = payload.fees.reduce((sum, fee) => sum + fee.amount, 0);
+    expect(paymentGap(payload.terms.payment, amount)).toBe(0);
+    const item: QuotationItem = { ...payload, id: "s", amount, workOrder: null };
+    const letter = ours
+      ? buildQuotationPdf(item, letterhead)
+      : buildVendorWorkOrderPdf({ ...item, workOrder: { ...workOrderDraft(item), id: "w", orderNo: "SAMPLE-WO", linkedProjectId: null } }, letterhead);
+    expect(pdfText(letter)).toContain(payload.partyName);
+    if (process.env.SAMPLE_DIR) fs.writeFileSync(path.join(process.env.SAMPLE_DIR, `${payload.quotationNo}.pdf`), Buffer.from(letter.output("arraybuffer")));
+  }
+}, 20000);

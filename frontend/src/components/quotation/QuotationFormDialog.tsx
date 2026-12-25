@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { LocationCombobox } from "@/components/LocationCombobox";
-import { AttachmentField, cleanScope, cleanTerms, Field, NumberInput, PaymentEditor, RemoveButton, ScopeEditor, Section, TermsEditor } from "@/components/quotation/QuotationFields";
+import { AttachmentField, cleanScope, cleanTerms, Field, MoreButton, NumberInput, PaymentEditor, RemoveButton, ScopeEditor, Section, TermsEditor } from "@/components/quotation/QuotationFields";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { CLIENT_OPTIONS, WORK_CATEGORY_OPTIONS, type QuotationDirection, type QuotationItem, type QuotationPayload, type QuotationStatus } from "@/lib/domain";
+import { QUOTATION_SAMPLES } from "@/lib/quotation-samples";
 import { DD_SCOPE, emptyQuotation, feesTotal, formatRs, gstOf, isDetailedDesign, QUOTATION_COMPANIES, statusLabel, subjectOf } from "@/lib/quotation";
 
 function toForm(q: QuotationItem): QuotationPayload {
@@ -40,6 +41,10 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
   });
   // Until a number is typed, the next one in the series is used.
   const quotationNo = form.quotationNo || next?.number || "";
+
+  const [showAll, setShowAll] = useState(readOnly);
+  const [tried, setTried] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   const amount = feesTotal(form.fees);
   const gst = gstOf(amount, form.gstPercent);
@@ -79,13 +84,27 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
     onError: (error) => toast.error(error.message)
   });
 
+  const problems = {
+    nameOfWork: !form.nameOfWork.trim() && "Enter the name of work",
+    partyName: !form.partyName.trim() && `Enter the ${party.toLowerCase()} name`,
+    amount: amount <= 0 && "Enter the amount, e.g. 15,00,000",
+    quotationNo: !quotationNo.trim() && "Enter the Quotation No.",
+    quotationDate: !form.quotationDate && "Enter the date"
+  };
+  // Shown in red under each box once Save is pressed.
+  const missing: Partial<typeof problems> = tried ? problems : {};
+
   const submit = () => {
-    if (!quotationNo.trim()) return toast.error("Enter the Quotation No.");
-    if (!form.nameOfWork.trim()) return toast.error("Enter the name of work");
-    if (!form.partyName.trim()) return toast.error(`Enter the ${party.toLowerCase()} name`);
-    if (!form.quotationDate) return toast.error("Enter the date");
-    if (amount <= 0) return toast.error("Enter the fees");
-    if (form.terms.payment.some((s) => s.value && !s.description.trim())) return toast.error("Write what each payment stage is for");
+    setTried(true);
+    const problem = Object.values(problems).find(Boolean);
+    if (problem) {
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      return toast.error(problem);
+    }
+    if (form.terms.payment.some((s) => s.value && !s.description.trim())) {
+      setShowAll(true);
+      return toast.error("Write what each payment stage is for");
+    }
     save.mutate();
   };
 
@@ -98,13 +117,21 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
         <DialogHeader className="border-b border-border/40 px-5 py-4">
           <DialogTitle>{quotation ? quotation.quotationNo : ours ? "New Quotation to Client" : "Add Vendor Quotation"}</DialogTitle>
           <DialogDescription>
-            {ours ? "Our quotation. It starts from the Detailed Design format; change or remove any line." : "A quotation a vendor gave us for a service we outsource."}
+            {ours ? "Our quotation. Fill the main details; the Detailed Design scope and terms are already in." : "A quotation a vendor gave us for a service we outsource."}
           </DialogDescription>
         </DialogHeader>
         {/* The div scrolls: browsers do not scroll a fieldset inside a flex box. */}
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-5">
         <fieldset disabled={readOnly} className="min-w-0 space-y-4">
-          <Section title="Work">
+          {!quotation ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Just trying? Fill with a sample:</span>
+              {QUOTATION_SAMPLES.filter((s) => s.data.direction === direction).map((s) => (
+                <Button key={s.label} type="button" size="sm" variant="outline" onClick={() => setForm(s.data)}>{s.label}</Button>
+              ))}
+            </div>
+          ) : null}
+          <Section title="Main details">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {!readOnly ? (
                 <div className="sm:col-span-2 lg:col-span-3">
@@ -120,12 +147,57 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
                   />
                 </div>
               ) : null}
+              <Field label="Name of Work" wide error={missing.nameOfWork}><Input value={form.nameOfWork} onChange={(e) => set({ nameOfWork: e.target.value })} /></Field>
+              <Field label={`${party} Name`} wide error={missing.partyName}><Input value={form.partyName} onChange={(e) => set({ partyName: e.target.value })} /></Field>
+              <Field label="Address" wide><Input value={form.partyAddress} onChange={(e) => set({ partyAddress: e.target.value })} /></Field>
+              <Field label="Amount ₹ (before GST)" error={missing.amount}>
+                {form.fees.length === 1 ? (
+                  <NumberInput label="Amount ₹ (before GST)" value={amount} onChange={(v) => set({ fees: [{ ...form.fees[0], amount: v }] })} />
+                ) : (
+                  <Input readOnly aria-label="Amount ₹ (before GST)" value={formatRs(amount)} title="Total of the fees in More details" />
+                )}
+              </Field>
+              <Field label="Quotation No." error={missing.quotationNo}><Input value={quotationNo} onChange={(e) => set({ quotationNo: e.target.value })} /></Field>
+              <Field label="Date" error={missing.quotationDate}><Input type="date" value={form.quotationDate} onChange={(e) => set({ quotationDate: e.target.value })} /></Field>
               <Field label="Service">
                 <Select value={form.workCategory} onValueChange={(workCategory) => set({ workCategory })}>
                   <SelectTrigger aria-label="Service"><SelectValue /></SelectTrigger>
                   <SelectContent>{WORK_CATEGORY_OPTIONS.map((o) => <SelectItem key={o.code} value={o.code}>{o.code} — {o.label}</SelectItem>)}</SelectContent>
                 </Select>
               </Field>
+              {quotation ? (
+                <Field label="Status">
+                  {quotation?.workOrder ? (
+                    <Input readOnly value={statusLabel(direction, "WON")} />
+                  ) : (
+                    <Select value={form.status} onValueChange={(status) => set({ status: status as QuotationStatus })}>
+                      <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {(ours ? (["DRAFT", "SENT", "LOST"] as const) : (["SENT", "LOST"] as const)).map((s) => (
+                          <SelectItem key={s} value={s}>{statusLabel(direction, s)}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </Field>
+              ) : null}
+            </div>
+            <p className="text-sm tabular-nums">
+              GST {form.gstPercent}% ₹ {formatRs(gst)} · <strong>Total ₹ {formatRs(amount + gst)}</strong>
+              {form.fees.length > 1 ? <span className="text-muted-foreground"> · {form.fees.length} fees, change them in More details</span> : null}
+            </p>
+            <AttachmentField label={ours ? "Signed quotation" : "Vendor's quotation"} value={form.attachmentUrl} onChange={(attachmentUrl) => set({ attachmentUrl })} />
+          </Section>
+
+          {!readOnly ? <MoreButton
+            open={showAll}
+            label={ours ? "More details: GST No., payment terms, scope (already filled in)" : "More details: GST No., payment terms, scope (optional)"}
+            onClick={() => setShowAll(!showAll)}
+          /> : null}
+
+          {showAll ? <>
+          <Section title="Work">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {ours ? (
                 <Field label="Quotation from">
                   <Select value={form.companyCode} onValueChange={(companyCode) => set({ companyCode })}>
@@ -134,23 +206,6 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
                   </Select>
                 </Field>
               ) : null}
-              <Field label="Quotation No."><Input value={quotationNo} onChange={(e) => set({ quotationNo: e.target.value })} /></Field>
-              <Field label="Date"><Input type="date" value={form.quotationDate} onChange={(e) => set({ quotationDate: e.target.value })} /></Field>
-              <Field label="Status">
-                {quotation?.workOrder ? (
-                  <Input readOnly value={statusLabel(direction, "WON")} />
-                ) : (
-                  <Select value={form.status} onValueChange={(status) => set({ status: status as QuotationStatus })}>
-                    <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {(ours ? (["DRAFT", "SENT", "LOST"] as const) : (["SENT", "LOST"] as const)).map((s) => (
-                        <SelectItem key={s} value={s}>{statusLabel(direction, s)}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              </Field>
-              <Field label="Name of Work" wide><Input value={form.nameOfWork} onChange={(e) => set({ nameOfWork: e.target.value })} /></Field>
               <Field label="Department">
                 <Select value={form.department || "NONE"} onValueChange={(v) => set({ department: v === "NONE" ? "" : v })}>
                   <SelectTrigger aria-label="Department"><SelectValue /></SelectTrigger>
@@ -169,10 +224,8 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
             </div>
           </Section>
 
-          <Section title={ours ? "To (Client)" : "From (Vendor)"}>
+          <Section title={`${party} details`}>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <Field label={`${party} Name`} wide><Input value={form.partyName} onChange={(e) => set({ partyName: e.target.value })} /></Field>
-              <Field label="Address" wide><Input value={form.partyAddress} onChange={(e) => set({ partyAddress: e.target.value })} /></Field>
               <Field label="Pin Code"><Input value={form.partyPincode} onChange={(e) => set({ partyPincode: e.target.value })} /></Field>
               <Field label="GST No."><Input value={form.partyGstNumber} onChange={(e) => set({ partyGstNumber: e.target.value.toUpperCase() })} /></Field>
               <Field label="Contact Person"><Input value={form.contactName} onChange={(e) => set({ contactName: e.target.value })} /></Field>
@@ -231,10 +284,10 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
             <TermsEditor value={form.terms} validityLabel={ours ? "Validity" : "Other Terms"} onChange={(terms) => set({ terms })} />
           </Section>
 
-          <Section title="Attachment and Remarks">
-            <AttachmentField label={ours ? "Signed quotation" : "Vendor's quotation"} value={form.attachmentUrl} onChange={(attachmentUrl) => set({ attachmentUrl })} />
+          <Section title="Remarks">
             <Field label="Remarks (not printed)"><Input value={form.remarks} onChange={(e) => set({ remarks: e.target.value })} /></Field>
           </Section>
+          </> : null}
         </fieldset>
         </div>
         <div className="flex justify-end gap-2 border-t border-border/40 px-5 py-3">
