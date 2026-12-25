@@ -24,7 +24,7 @@ const envSchema = z.object({
   EMAIL_FROM: z.string().trim().min(3).optional(),
   APP_URL: z.string().url().optional(),
   // Travel module: the domain for an email made for a new employee who has none (username@domain).
-  COMPANY_EMAIL_DOMAIN: z.string().trim().min(3).default("sankalp.local"),
+  COMPANY_EMAIL_DOMAIN: z.string().trim().min(3).default("geo.com"),
   GROQ_API: z.string().min(1).optional(),
   GROQ_MODEL: z.string().default("llama-3.3-70b-versatile"),
   // Optional: AI-assisted clash resolution for Sub-Staff Planning (OpenRouter). Unset = the "Solution"

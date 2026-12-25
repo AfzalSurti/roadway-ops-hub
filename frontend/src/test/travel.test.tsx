@@ -88,7 +88,7 @@ const detail: TravelRequestDetail = {
   updatedAt: "2026-12-26T05:00:00.000Z",
   employeeId: "e1",
   coordinatorId: "c1",
-  employee: { id: "e1", name: "Afzal Surti", designation: "Engineer", department: "IE", email: "afzal.surti@sankalp.local", contactNumber: "9876543210", employeeCode: "GDR-7" },
+  employee: { id: "e1", name: "Afzal Surti", designation: "Engineer", department: "IE", email: "afzal.surti@geo.com", contactNumber: "9876543210", employeeCode: "GDR-7" },
   coordinator: { id: "c1", name: "Riya Shah", designation: "Coordinator" },
   passengers: [
     { id: "p1", srNo: 1, name: "Afzal Surti", department: "IE", age: 28, gender: "Male", travelClass: "3A", mobile: "9876543210" },
@@ -120,7 +120,7 @@ it("fills the Annexure A form with the request, passengers, approver and booking
     "PNR4455667788",
     "Rs. 2,450.50",
     "BK-91",
-    "afzal.surti@sankalp.local"
+    "afzal.surti@geo.com"
   ]) {
     expect(text).toContain(expected);
   }
@@ -188,7 +188,7 @@ it("adds an employee with a coordinator and shows the login to give them", async
   ]);
   const create = vi.spyOn(api, "createTravelPerson").mockResolvedValue({
     person: { id: "e9", name: "Afzal Surti" } as any,
-    credentials: { username: "afzal.surti", email: "afzal.surti@sankalp.local", password: "Kp7rT2mQx9" }
+    credentials: { username: "afzal.surti", email: "afzal.surti@geo.com", password: "Kp7rT2mQx9" }
   });
   wrap(<TravelPeoplePage />);
   fireEvent.click(await screen.findByRole("button", { name: /Add Employee/ }));
