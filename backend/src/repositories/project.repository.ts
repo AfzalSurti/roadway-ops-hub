@@ -109,6 +109,7 @@ export const projectRepository = {
         tx.projectBillingContract.updateMany({ where: { projectId: fromProjectId }, data: { projectId: toProjectId } }),
         tx.letterProject.updateMany({ where: { linkedProjectId: fromProjectId }, data: { linkedProjectId: toProjectId } }),
         tx.contractActivity.updateMany({ where: { linkedProjectId: fromProjectId }, data: { linkedProjectId: toProjectId } }),
+        tx.quotationWorkOrder.updateMany({ where: { linkedProjectId: fromProjectId }, data: { linkedProjectId: toProjectId } }),
         tx.subStaffAssignment.updateMany({
           where: {
             OR: [
@@ -171,7 +172,8 @@ export const projectRepository = {
       prisma.projectBillingEntry.count({ where: { projectId } }),
       prisma.projectBillingContract.count({ where: { projectId } }),
       prisma.letterProject.count({ where: { linkedProjectId: projectId } }),
-      prisma.contractActivity.count({ where: { linkedProjectId: projectId } })
+      prisma.contractActivity.count({ where: { linkedProjectId: projectId } }),
+      prisma.quotationWorkOrder.count({ where: { linkedProjectId: projectId } })
     ]);
     return counts.reduce((sum, c) => sum + c, 0);
   }

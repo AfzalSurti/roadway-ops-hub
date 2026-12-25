@@ -1,0 +1,251 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Loader2, Plus } from "lucide-react";
+import { toast } from "sonner";
+import { LocationCombobox } from "@/components/LocationCombobox";
+import { AttachmentField, cleanScope, cleanTerms, Field, NumberInput, PaymentEditor, RemoveButton, ScopeEditor, Section, TermsEditor } from "@/components/quotation/QuotationFields";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { api } from "@/lib/api";
+import { CLIENT_OPTIONS, WORK_CATEGORY_OPTIONS, type QuotationDirection, type QuotationItem, type QuotationPayload, type QuotationStatus } from "@/lib/domain";
+import { DD_SCOPE, emptyQuotation, feesTotal, formatRs, gstOf, isDetailedDesign, QUOTATION_COMPANIES, statusLabel, subjectOf } from "@/lib/quotation";
+
+function toForm(q: QuotationItem): QuotationPayload {
+  const { id: _id, amount: _amount, workOrder: _workOrder, ...rest } = q;
+  return { ...rest, quotationDate: q.quotationDate.slice(0, 10) };
+}
+
+export function QuotationFormDialog({ direction, quotation, readOnly = false, onClose }: {
+  direction: QuotationDirection;
+  /** null = a new one */
+  quotation: QuotationItem | null;
+  readOnly?: boolean;
+  onClose: () => void;
+}) {
+  const ours = direction === "OUTGOING";
+  const party = ours ? "Client" : "Vendor";
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState<QuotationPayload>(() => (quotation ? toForm(quotation) : emptyQuotation(direction)));
+  const set = (patch: Partial<QuotationPayload>) => setForm((prev) => ({ ...prev, ...patch }));
+
+  const { data: bids = [] } = useQuery({ queryKey: ["quotation-tender-bids"], queryFn: () => api.getQuotationTenderBids(), enabled: !readOnly });
+  const { data: next } = useQuery({
+    queryKey: ["next-quotation-number", form.companyCode, form.workCategory, form.quotationDate],
+    queryFn: () =>
+      api.getNextQuotationNumber({ direction, companyCode: form.companyCode, workCategory: form.workCategory, date: form.quotationDate }),
+    enabled: ours && !quotation && Boolean(form.quotationDate)
+  });
+  // Until a number is typed, the next one in the series is used.
+  const quotationNo = form.quotationNo || next?.number || "";
+
+  const amount = feesTotal(form.fees);
+  const gst = gstOf(amount, form.gstPercent);
+  const bidLabel = (bid: { srNo: number; nameOfWork: string }) => `${bid.srNo}. ${bid.nameOfWork}`;
+  const selectedBid = bids.find((bid) => bid.id === form.tenderBidId);
+
+  const pickBid = (label: string) => {
+    const bid = bids.find((b) => bidLabel(b) === label);
+    if (!bid) return set({ tenderBidId: null });
+    set({
+      tenderBidId: bid.id,
+      nameOfWork: bid.nameOfWork,
+      workCategory: bid.workCategory,
+      department: bid.client,
+      state: bid.state,
+      projectLengthKm: bid.projectLengthKm
+    });
+  };
+
+  const save = useMutation({
+    mutationFn: () =>
+      api.saveQuotation(quotation?.id ?? null, {
+        ...form,
+        quotationNo,
+        // The server sets "won" by itself, from the work order.
+        status: form.status === "WON" ? "SENT" : form.status,
+        fees: form.fees.map((fee) => ({ ...fee, description: fee.description.trim() || subjectOf(form) })),
+        scope: cleanScope(form.scope),
+        terms: cleanTerms(form.terms)
+      }),
+    onSuccess: () => {
+      toast.success("Quotation saved");
+      void queryClient.invalidateQueries({ queryKey: ["quotations"] });
+      void queryClient.invalidateQueries({ queryKey: ["next-quotation-number"] });
+      onClose();
+    },
+    onError: (error) => toast.error(error.message)
+  });
+
+  const submit = () => {
+    if (!quotationNo.trim()) return toast.error("Enter the Quotation No.");
+    if (!form.nameOfWork.trim()) return toast.error("Enter the name of work");
+    if (!form.partyName.trim()) return toast.error(`Enter the ${party.toLowerCase()} name`);
+    if (!form.quotationDate) return toast.error("Enter the date");
+    if (amount <= 0) return toast.error("Enter the fees");
+    if (form.terms.payment.some((s) => s.value && !s.description.trim())) return toast.error("Write what each payment stage is for");
+    save.mutate();
+  };
+
+  // Departments saved from an older list still show.
+  const departments = Array.from(new Set([...CLIENT_OPTIONS, form.department].filter(Boolean)));
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="flex max-h-[92vh] w-[96vw] max-w-5xl flex-col gap-0 p-0">
+        <DialogHeader className="border-b border-border/40 px-5 py-4">
+          <DialogTitle>{quotation ? quotation.quotationNo : ours ? "New Quotation to Client" : "Add Vendor Quotation"}</DialogTitle>
+          <DialogDescription>
+            {ours ? "Our quotation. It starts from the Detailed Design format; change or remove any line." : "A quotation a vendor gave us for a service we outsource."}
+          </DialogDescription>
+        </DialogHeader>
+        {/* The div scrolls: browsers do not scroll a fieldset inside a flex box. */}
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">
+        <fieldset disabled={readOnly} className="min-w-0 space-y-4">
+          <Section title="Work">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {!readOnly ? (
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <span className="mb-1 block text-xs text-muted-foreground">Take details from a tender bid (optional)</span>
+                  <SearchableSelect
+                    className="w-full"
+                    value={selectedBid ? bidLabel(selectedBid) : ""}
+                    onChange={pickBid}
+                    options={bids.map(bidLabel)}
+                    placeholder="No tender bid"
+                    allLabel="No tender bid"
+                    searchPlaceholder="Search name of work..."
+                  />
+                </div>
+              ) : null}
+              <Field label="Service">
+                <Select value={form.workCategory} onValueChange={(workCategory) => set({ workCategory })}>
+                  <SelectTrigger aria-label="Service"><SelectValue /></SelectTrigger>
+                  <SelectContent>{WORK_CATEGORY_OPTIONS.map((o) => <SelectItem key={o.code} value={o.code}>{o.code} — {o.label}</SelectItem>)}</SelectContent>
+                </Select>
+              </Field>
+              {ours ? (
+                <Field label="Quotation from">
+                  <Select value={form.companyCode} onValueChange={(companyCode) => set({ companyCode })}>
+                    <SelectTrigger aria-label="Quotation from"><SelectValue /></SelectTrigger>
+                    <SelectContent>{QUOTATION_COMPANIES.map((c) => <SelectItem key={c.code} value={c.code}>{c.label}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>
+              ) : null}
+              <Field label="Quotation No."><Input value={quotationNo} onChange={(e) => set({ quotationNo: e.target.value })} /></Field>
+              <Field label="Date"><Input type="date" value={form.quotationDate} onChange={(e) => set({ quotationDate: e.target.value })} /></Field>
+              <Field label="Status">
+                {quotation?.workOrder ? (
+                  <Input readOnly value={statusLabel(direction, "WON")} />
+                ) : (
+                  <Select value={form.status} onValueChange={(status) => set({ status: status as QuotationStatus })}>
+                    <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {(ours ? (["DRAFT", "SENT", "LOST"] as const) : (["SENT", "LOST"] as const)).map((s) => (
+                        <SelectItem key={s} value={s}>{statusLabel(direction, s)}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field label="Name of Work" wide><Input value={form.nameOfWork} onChange={(e) => set({ nameOfWork: e.target.value })} /></Field>
+              <Field label="Department">
+                <Select value={form.department || "NONE"} onValueChange={(v) => set({ department: v === "NONE" ? "" : v })}>
+                  <SelectTrigger aria-label="Department"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">None</SelectItem>
+                    {departments.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <div>
+                <span className="mb-1 block text-xs text-muted-foreground">State / Region</span>
+                <LocationCombobox value={form.state} onValueChange={(state) => set({ state })} />
+              </div>
+              <Field label="District"><Input value={form.district} onChange={(e) => set({ district: e.target.value })} /></Field>
+              <Field label="Project Length (Km)"><NumberInput label="Project Length (Km)" value={form.projectLengthKm} onChange={(projectLengthKm) => set({ projectLengthKm })} /></Field>
+            </div>
+          </Section>
+
+          <Section title={ours ? "To (Client)" : "From (Vendor)"}>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <Field label={`${party} Name`} wide><Input value={form.partyName} onChange={(e) => set({ partyName: e.target.value })} /></Field>
+              <Field label="Address" wide><Input value={form.partyAddress} onChange={(e) => set({ partyAddress: e.target.value })} /></Field>
+              <Field label="Pin Code"><Input value={form.partyPincode} onChange={(e) => set({ partyPincode: e.target.value })} /></Field>
+              <Field label="GST No."><Input value={form.partyGstNumber} onChange={(e) => set({ partyGstNumber: e.target.value.toUpperCase() })} /></Field>
+              <Field label="Contact Person"><Input value={form.contactName} onChange={(e) => set({ contactName: e.target.value })} /></Field>
+              <Field label="Contact No."><Input value={form.contactNumber} onChange={(e) => set({ contactNumber: e.target.value })} /></Field>
+              <Field label="Email"><Input value={form.email} onChange={(e) => set({ email: e.target.value })} /></Field>
+            </div>
+          </Section>
+
+          <Section title="Fees (before GST)">
+            {form.fees.map((fee, i) => (
+              <div key={i} className="flex flex-wrap gap-2">
+                <Input
+                  className="min-w-[220px] flex-1"
+                  aria-label={`Fee ${i + 1}`}
+                  value={fee.description}
+                  placeholder={form.nameOfWork ? subjectOf(form) : "Particulars"}
+                  onChange={(e) => set({ fees: form.fees.map((f, j) => (j === i ? { ...f, description: e.target.value } : f)) })}
+                />
+                <div className="w-40">
+                  <NumberInput label={`Fee ${i + 1} amount`} value={fee.amount} onChange={(v) => set({ fees: form.fees.map((f, j) => (j === i ? { ...f, amount: v } : f)) })} />
+                </div>
+                {form.fees.length > 1 ? <RemoveButton label={`Remove fee ${i + 1}`} onClick={() => set({ fees: form.fees.filter((_, j) => j !== i) })} /> : null}
+              </div>
+            ))}
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <Button type="button" size="sm" variant="outline" className="gap-1" onClick={() => set({ fees: [...form.fees, { description: "", amount: 0 }] })}>
+                <Plus className="h-4 w-4" /> Add fee
+              </Button>
+              <div className="flex items-end gap-4">
+                <div className="w-24"><Field label="GST %"><NumberInput label="GST %" value={form.gstPercent} onChange={(gstPercent) => set({ gstPercent })} /></Field></div>
+                <p className="text-right text-sm tabular-nums">
+                  Amount ₹ {formatRs(amount)} + GST ₹ {formatRs(gst)}
+                  <br />
+                  <strong>Total ₹ {formatRs(amount + gst)}</strong>
+                </p>
+              </div>
+            </div>
+          </Section>
+
+          <Section title="Payment Terms">
+            <PaymentEditor value={form.terms.payment} amount={amount} onChange={(payment) => set({ terms: { ...form.terms, payment } })} />
+          </Section>
+
+          <Section
+            title="Scope of Services"
+            action={
+              isDetailedDesign(form.workCategory) && form.scope.length === 0 && !readOnly ? (
+                <Button type="button" size="sm" variant="outline" onClick={() => set({ scope: DD_SCOPE })}>Use Detailed Design format</Button>
+              ) : null
+            }
+          >
+            <ScopeEditor value={form.scope} onChange={(scope) => set({ scope })} />
+          </Section>
+
+          <Section title="Terms & Conditions">
+            <TermsEditor value={form.terms} validityLabel={ours ? "Validity" : "Other Terms"} onChange={(terms) => set({ terms })} />
+          </Section>
+
+          <Section title="Attachment and Remarks">
+            <AttachmentField label={ours ? "Signed quotation" : "Vendor's quotation"} value={form.attachmentUrl} onChange={(attachmentUrl) => set({ attachmentUrl })} />
+            <Field label="Remarks (not printed)"><Input value={form.remarks} onChange={(e) => set({ remarks: e.target.value })} /></Field>
+          </Section>
+        </fieldset>
+        </div>
+        <div className="flex justify-end gap-2 border-t border-border/40 px-5 py-3">
+          <Button variant="outline" onClick={onClose}>{readOnly ? "Close" : "Cancel"}</Button>
+          {!readOnly ? (
+            <Button disabled={save.isPending} onClick={submit}>
+              {save.isPending ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null} Save Quotation
+            </Button>
+          ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

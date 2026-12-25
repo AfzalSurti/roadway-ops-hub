@@ -23,6 +23,7 @@ import { projectBillingRouter } from "./project-billing.routes.js";
 import { subStaffRouter } from "./sub-staff.routes.js";
 import { salesPlanRouter } from "./sales-plan.routes.js";
 import { travelRouter } from "./travel.routes.js";
+import { quotationRouter } from "./quotation.routes.js";
 
 export const apiRouter = Router();
 
@@ -50,3 +51,4 @@ apiRouter.use("/project-billing", projectBillingRouter);
 apiRouter.use("/sub-staff", subStaffRouter);
 apiRouter.use("/sales-plan", salesPlanRouter);
 apiRouter.use("/travel", travelRouter);
+apiRouter.use("/quotations", quotationRouter);

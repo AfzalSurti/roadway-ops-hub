@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma, Role } from "@prisma/client";
 import { prisma } from "../prisma/client.js";
 
 export const userRepository = {
@@ -16,6 +16,10 @@ export const userRepository = {
   },
   findAdmins() {
     return prisma.user.findMany({ where: { role: "ADMIN" } });
+  },
+  async findIdsByRoles(roles: Role[]) {
+    const users = await prisma.user.findMany({ where: { role: { in: roles } }, select: { id: true } });
+    return users.map((user) => user.id);
   },
   async getEmployeeUsageSummary(id: string) {
     const [assignedTasks, submittedReports, comments, uploads] = await Promise.all([

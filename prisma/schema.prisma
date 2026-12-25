@@ -18,6 +18,7 @@ enum Role {
   ACCOUNTS
   /// Reviews travel requests of the employees assigned to them (Travel module).
   COORDINATOR
+  QUOTATION
 }
 
 enum DprReportStatus {
@@ -350,6 +351,8 @@ model Project {
   billingContract         ProjectBillingContract?
   salesPlans              ProjectSalesPlan[]
   subStaffAssignments     SubStaffAssignment[]
+  /// Quotation work order(s) this project was created from
+  quotationWorkOrders     QuotationWorkOrder[]
 
   @@index([name])
   @@index([projectCodePrefix, financialYearShort])
@@ -1056,6 +1059,7 @@ model TenderBid {
   updatedAt                   DateTime             @updatedAt
   preContract                 PreContractActivity?
   contract                    ContractActivity?
+  quotations                  Quotation[]
 
   @@index([status])
   @@index([workCategory])
@@ -1585,4 +1589,94 @@ model TpiStaffMember {
   updatedAt   DateTime @updatedAt
 
   @@index([srNo])
+}
+
+enum QuotationDirection {
+  /// We quote to a client, and the client gives us the work order.
+  OUTGOING
+  /// A vendor quotes to us (outsourced service), and we give them the work order.
+  INCOMING
+}
+
+enum QuotationStatus {
+  DRAFT
+  /// OUTGOING: sent to the client. INCOMING: received from the vendor.
+  SENT
+  /// The work order is recorded.
+  WON
+  LOST
+}
+
+model Quotation {
+  id              String              @id @default(cuid())
+  direction       QuotationDirection
+  quotationNo     String
+  quotationDate   DateTime
+  /// OUTGOING: our company that quotes (G, S...). INCOMING: always G.
+  companyCode     String              @default("G")
+  /// Service type: DD, IB, HE... (the same codes as a tender's work category)
+  workCategory    String
+  nameOfWork      String
+  /// The department the work is for: NHAI, R&B... (the same list as a tender's client)
+  department      String              @default("")
+  state           String              @default("")
+  district        String              @default("")
+  projectLengthKm Float               @default(0)
+  /// OUTGOING: the client. INCOMING: the vendor.
+  partyName       String
+  partyAddress    String              @default("")
+  partyPincode    String              @default("")
+  partyGstNumber  String              @default("")
+  contactName     String              @default("")
+  contactNumber   String              @default("")
+  email           String              @default("")
+  /// [{ description, amount }]
+  fees            Json
+  /// Sum of the fees, before GST
+  amount          Float
+  gstPercent      Float               @default(18)
+  /// [{ title, items: string[] }]
+  scope           Json
+  /// { validity, payment: [{ percent, description }], timeFrame, inclusions, exclusions }
+  terms           Json
+  status          QuotationStatus     @default(DRAFT)
+  attachmentUrl   String?
+  remarks         String              @default("")
+  tenderBidId     String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  tenderBid       TenderBid?          @relation(fields: [tenderBidId], references: [id], onDelete: SetNull)
+  workOrder       QuotationWorkOrder?
+
+  @@index([direction, quotationDate])
+  @@index([tenderBidId])
+}
+
+enum QuotationOrderType {
+  LOI
+  WORK_ORDER
+}
+
+/// The final, negotiated figures. The quotation itself stays as it was sent.
+model QuotationWorkOrder {
+  id              String             @id @default(cuid())
+  quotationId     String             @unique
+  type            QuotationOrderType @default(WORK_ORDER)
+  orderNo         String
+  orderDate       DateTime
+  /// Before GST
+  amount          Float
+  gstPercent      Float              @default(18)
+  scope           Json
+  terms           Json
+  letterUrl       String?
+  remarks         String             @default("")
+  /// OUTGOING: set once it has been sent to Admin
+  linkedProjectId String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  quotation       Quotation          @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  linkedProject   Project?           @relation(fields: [linkedProjectId], references: [id], onDelete: SetNull)
+
+  @@index([linkedProjectId])
 }

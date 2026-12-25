@@ -62,6 +62,8 @@ import AccountsStaffPlanning from "./pages/accounts/StaffPlanning";
 import TravelRequestsPage from "./components/travel/TravelRequestsPage";
 import TravelRequestDetailPage from "./components/travel/TravelRequestDetailPage";
 import TravelPeoplePage from "./components/travel/TravelPeoplePage";
+import QuotationDashboard from "./pages/quotation/Dashboard";
+import HodQuotation from "./pages/hod/Quotation";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -91,6 +93,7 @@ function getLandingPath(role?: string | null) {
   if (role === "OPERATIONS") return "/operations/dashboard";
   if (role === "ACCOUNTS") return "/accounts/dashboard";
   if (role === "COORDINATOR") return "/coordinator/travel";
+  if (role === "QUOTATION") return "/quotation/dashboard";
   return "/app/dashboard";
 }
 
@@ -150,6 +153,13 @@ function CoordinatorRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function QuotationRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role !== "QUOTATION") return <Navigate to={getLandingPath(user.role)} replace />;
+  return <>{children}</>;
+}
+
 function EmployeeRoute({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
@@ -205,6 +215,7 @@ function AppRoutes() {
         <Route path="admin" element={<HodAdmin />} />
         <Route path="assets" element={<HodAssets />} />
         <Route path="tender" element={<HodTender />} />
+        <Route path="quotation" element={<HodQuotation />} />
         <Route path="account" element={<HodAccount />} />
         <Route path="staff-planning" element={<HodStaffPlanning />} />
         <Route path="travel" element={<TravelRequestsPage />} />
@@ -215,6 +226,10 @@ function AppRoutes() {
       <Route path="/tender" element={<TenderRoute><AppLayout /></TenderRoute>}>
         <Route path="dashboard" element={<TenderDashboard />} />
         <Route path="letter" element={<TenderLetterPreview />} />
+      </Route>
+
+      <Route path="/quotation" element={<QuotationRoute><AppLayout /></QuotationRoute>}>
+        <Route path="dashboard" element={<QuotationDashboard />} />
       </Route>
 
       <Route path="/operations" element={<OperationsRoute><AppLayout /></OperationsRoute>}>

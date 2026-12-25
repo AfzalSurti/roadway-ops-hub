@@ -1,4 +1,4 @@
-export type Role = "ADMIN" | "PMO" | "HOD" | "INFRA" | "TENDER" | "OPERATIONS" | "EMPLOYEE" | "ACCOUNTS" | "COORDINATOR";
+export type Role = "ADMIN" | "PMO" | "HOD" | "INFRA" | "TENDER" | "OPERATIONS" | "EMPLOYEE" | "ACCOUNTS" | "COORDINATOR" | "QUOTATION";
 export type Priority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
 export type TaskStatus = "TODO" | "IN_PROGRESS" | "BLOCKED" | "DONE";
 export type ReportStatus = "SUBMITTED" | "APPROVED" | "CHANGES_REQUESTED" | "REJECTED";
@@ -1270,6 +1270,80 @@ export type TenderBidItem = {
   createdAt: string;
   updatedAt: string;
 };
+
+export type QuotationDirection = "OUTGOING" | "INCOMING";
+export type QuotationStatus = "DRAFT" | "SENT" | "WON" | "LOST";
+
+export type QuotationFee = { description: string; amount: number };
+export type QuotationScopeSection = { title: string; items: string[] };
+/** value is a % of the amount, or a lump sum (LS) in Rs. */
+export type QuotationPaymentStage = { description: string; unit: "PERCENT" | "LS"; value: number };
+export type QuotationTerms = {
+  validity: string[];
+  payment: QuotationPaymentStage[];
+  timeFrame: string[];
+  inclusions: string[];
+  exclusions: string[];
+};
+
+export type QuotationWorkOrderPayload = {
+  type: "LOI" | "WORK_ORDER";
+  orderNo: string;
+  orderDate: string;
+  amount: number;
+  gstPercent: number;
+  scope: QuotationScopeSection[];
+  terms: QuotationTerms;
+  letterUrl?: string | null;
+  remarks: string;
+};
+
+export type QuotationPayload = {
+  direction: QuotationDirection;
+  quotationNo: string;
+  quotationDate: string;
+  companyCode: string;
+  workCategory: string;
+  nameOfWork: string;
+  department: string;
+  state: string;
+  district: string;
+  projectLengthKm: number;
+  /** OUTGOING: the client. INCOMING: the vendor. */
+  partyName: string;
+  partyAddress: string;
+  partyPincode: string;
+  partyGstNumber: string;
+  contactName: string;
+  contactNumber: string;
+  email: string;
+  fees: QuotationFee[];
+  gstPercent: number;
+  scope: QuotationScopeSection[];
+  terms: QuotationTerms;
+  status: QuotationStatus;
+  attachmentUrl?: string | null;
+  remarks: string;
+  tenderBidId?: string | null;
+};
+
+export type QuotationWorkOrderItem = QuotationWorkOrderPayload & {
+  id: string;
+  linkedProjectId?: string | null;
+  linkedProject?: { id: string; name: string; projectNumber?: string | null } | null;
+};
+
+export type QuotationItem = QuotationPayload & {
+  id: string;
+  /** Sum of the fees, before GST */
+  amount: number;
+  workOrder?: QuotationWorkOrderItem | null;
+};
+
+export type QuotationTenderBid = Pick<
+  TenderBidItem,
+  "id" | "srNo" | "nameOfWork" | "workCategory" | "client" | "state" | "projectLengthKm"
+>;
 
 export type SecurityDepositType = "PERFORMANCE_SECURITY" | "BANK_GUARANTEE" | "FDR" | "SECURITY_BOND";
 

@@ -19,6 +19,7 @@
     "bootstrap:tender": "tsx backend/src/scripts/bootstrap-tender.ts",
     "bootstrap:operations": "tsx backend/src/scripts/bootstrap-operations.ts",
     "bootstrap:accounts": "tsx backend/src/scripts/bootstrap-accounts.ts",
+    "bootstrap:quotation": "tsx backend/src/scripts/bootstrap-quotation.ts",
     "seed:demo-expense": "tsx backend/src/scripts/seed-demo-expense.ts",
     "db:wipe:keep-admin": "tsx backend/src/scripts/wipe-db-keep-admin.ts",
     "export:letter-numbering": "tsx backend/src/scripts/export-letter-numbering.ts",

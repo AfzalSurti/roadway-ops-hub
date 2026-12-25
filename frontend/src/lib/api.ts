@@ -82,6 +82,11 @@ import type {
   PreContractActivityItem,
   ProjectItem,
   ProjectRequisitionFormItem,
+  QuotationDirection,
+  QuotationItem,
+  QuotationPayload,
+  QuotationTenderBid,
+  QuotationWorkOrderPayload,
   ReportItem,
   ReportStatus,
   ReportTemplate,
@@ -2427,5 +2432,36 @@ export const api = {
 
   removeTravelTicket(id: string, travelAttachmentId: string) {
     return request<TravelRequestDetail>(`/travel/requests/${id}/attachments/${travelAttachmentId}`, { method: "DELETE" });
+  },
+
+  getQuotations(direction: QuotationDirection) {
+    return request<QuotationItem[]>(`/quotations?direction=${direction}`);
+  },
+
+  getQuotationTenderBids() {
+    return request<QuotationTenderBid[]>("/quotations/tender-bids");
+  },
+
+  getNextQuotationNumber(params: { direction: QuotationDirection; companyCode: string; workCategory: string; date: string }) {
+    return request<{ number: string }>(`/quotations/next-number?${new URLSearchParams(params).toString()}`);
+  },
+
+  saveQuotation(id: string | null, payload: QuotationPayload) {
+    return request<QuotationItem>(id ? `/quotations/${id}` : "/quotations", {
+      method: id ? "PUT" : "POST",
+      body: JSON.stringify(payload)
+    });
+  },
+
+  deleteQuotation(id: string) {
+    return request<{ deleted: boolean }>(`/quotations/${id}`, { method: "DELETE" });
+  },
+
+  saveQuotationWorkOrder(id: string, payload: QuotationWorkOrderPayload) {
+    return request<QuotationItem>(`/quotations/${id}/work-order`, { method: "PUT", body: JSON.stringify(payload) });
+  },
+
+  sendQuotationToAdmin(id: string) {
+    return request<QuotationItem>(`/quotations/${id}/send-to-admin`, { method: "POST" });
   }
 };

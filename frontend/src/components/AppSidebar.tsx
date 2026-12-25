@@ -52,6 +52,7 @@ const hodNav = [
   { to: "/hod/dashboard", icon: LayoutDashboard, label: "Dashboard" },
   { to: "/hod/admin", icon: Package, label: "Admin" },
   { to: "/hod/tender", icon: Gavel, label: "Tender Management" },
+  { to: "/hod/quotation", icon: FileText, label: "Quotation" },
   { to: "/hod/account", icon: Landmark, label: "Accounts" },
   { to: "/hod/staff-planning", icon: Users, label: "Staff Planning" },
   { to: "/hod/travel", icon: Plane, label: "Travel Approvals" },
@@ -59,6 +60,10 @@ const hodNav = [
 
 const tenderNav = [
   { to: "/tender/dashboard", icon: Gavel, label: "Tender Management" },
+];
+
+const quotationNav = [
+  { to: "/quotation/dashboard", icon: FileText, label: "Quotation" },
 ];
 
 const operationsNav = [
@@ -115,6 +120,8 @@ export function AppSidebar() {
                 ? accountsNav
                 : user?.role === "COORDINATOR"
                   ? coordinatorNav
+                : user?.role === "QUOTATION"
+                  ? quotationNav
                   : employeeNav;
 
   const handleLogout = async () => {

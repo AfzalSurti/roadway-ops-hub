@@ -721,7 +721,10 @@ export default function AdminProjects() {
     const project = projects.find((item) => item.id === projectId);
     const baseDraft = existing
       ? fromFormItem(existing)
-      : { ...DEFAULT_REQUISITION_DRAFT, newProjectNumber: project?.projectNumber ?? "", approvedProjectNumber: project?.projectNumber ?? "" };
+      : { ...DEFAULT_REQUISITION_DRAFT };
+    // Also for a saved form: one made from a quotation has no number until Admin gives it.
+    baseDraft.newProjectNumber ||= project?.projectNumber ?? "";
+    baseDraft.approvedProjectNumber ||= project?.projectNumber ?? "";
     const nextDraft = project ? applyProjectFinancialToRequisitionDraft(baseDraft, project) : baseDraft;
     setRequisitionProjectId(projectId);
     setRequisitionDraft(nextDraft);

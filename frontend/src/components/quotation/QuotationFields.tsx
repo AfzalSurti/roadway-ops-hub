@@ -1,0 +1,210 @@
+import { useRef, useState, type ReactNode } from "react";
+import { Eye, Loader2, Paperclip, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { api } from "@/lib/api";
+import { resolveAttachmentUrl } from "@/lib/attachments";
+import type { QuotationPaymentStage, QuotationScopeSection, QuotationTerms } from "@/lib/domain";
+import { formatRs, paymentGap, stageAmount } from "@/lib/quotation";
+
+export function Field({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
+  return (
+    <label className={wide ? "block sm:col-span-2 lg:col-span-3" : "block"}>
+      <span className="mb-1 block text-xs text-muted-foreground">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="space-y-3 rounded-xl border border-border/40 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function NumberInput({ value, onChange, label }: { value: number; onChange: (value: number) => void; label: string }) {
+  return (
+    <Input type="number" min={0} step="any" aria-label={label} value={value || ""} onChange={(e) => onChange(Number(e.target.value))} />
+  );
+}
+
+export function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <Button type="button" size="sm" variant="ghost" className="h-9 w-9 shrink-0 p-0 text-destructive" aria-label={label} onClick={onClick}>
+      <Trash2 className="h-4 w-4" />
+    </Button>
+  );
+}
+
+const replaceAt = <T,>(items: T[], index: number, item: T) => items.map((old, i) => (i === index ? item : old));
+const removeAt = <T,>(items: T[], index: number) => items.filter((_, i) => i !== index);
+
+/** One point per line. Blank lines stay while typing and are dropped on save. */
+function LinesInput({ label, value, onChange }: { label: string; value: string[]; onChange: (value: string[]) => void }) {
+  return (
+    <Textarea
+      aria-label={label}
+      rows={Math.min(8, Math.max(2, value.length + 1))}
+      placeholder="One point per line"
+      value={value.join("\n")}
+      onChange={(e) => onChange(e.target.value === "" ? [] : e.target.value.split("\n"))}
+    />
+  );
+}
+
+const cleanLines = (items: string[]) => items.map((item) => item.trim()).filter(Boolean);
+
+export const cleanScope = (scope: QuotationScopeSection[]) =>
+  scope.map((s) => ({ title: s.title.trim(), items: cleanLines(s.items) })).filter((s) => s.title);
+
+export const cleanTerms = (terms: QuotationTerms): QuotationTerms => ({
+  validity: cleanLines(terms.validity),
+  payment: terms.payment.filter((s) => s.description.trim() || s.value),
+  timeFrame: cleanLines(terms.timeFrame),
+  inclusions: cleanLines(terms.inclusions),
+  exclusions: cleanLines(terms.exclusions)
+});
+
+export function ScopeEditor({ value, onChange }: { value: QuotationScopeSection[]; onChange: (value: QuotationScopeSection[]) => void }) {
+  return (
+    <div className="space-y-3">
+      {value.map((section, i) => (
+        <div key={i} className="flex gap-2">
+          <span className="w-6 pt-2 text-right text-sm text-muted-foreground">{i + 1}.</span>
+          <div className="flex-1 space-y-1.5">
+            <Input
+              aria-label={`Scope ${i + 1}`}
+              value={section.title}
+              placeholder="Scope heading"
+              onChange={(e) => onChange(replaceAt(value, i, { ...section, title: e.target.value }))}
+            />
+            <LinesInput label={`Scope ${i + 1} points`} value={section.items} onChange={(items) => onChange(replaceAt(value, i, { ...section, items }))} />
+          </div>
+          <RemoveButton label={`Remove scope ${i + 1}`} onClick={() => onChange(removeAt(value, i))} />
+        </div>
+      ))}
+      <Button type="button" size="sm" variant="outline" className="gap-1" onClick={() => onChange([...value, { title: "", items: [] }])}>
+        <Plus className="h-4 w-4" /> Add scope
+      </Button>
+    </div>
+  );
+}
+
+export function PaymentEditor({ value, amount, onChange }: { value: QuotationPaymentStage[]; amount: number; onChange: (value: QuotationPaymentStage[]) => void }) {
+  const gap = paymentGap(value, amount);
+  return (
+    <div className="space-y-2">
+      {value.map((stage, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-2">
+          <div className="w-24">
+            <NumberInput label={`Stage ${i + 1} value`} value={stage.value} onChange={(v) => onChange(replaceAt(value, i, { ...stage, value: v }))} />
+          </div>
+          <Select value={stage.unit} onValueChange={(unit) => onChange(replaceAt(value, i, { ...stage, unit: unit as QuotationPaymentStage["unit"] }))}>
+            <SelectTrigger className="w-24" aria-label={`Stage ${i + 1} unit`}><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="PERCENT">%</SelectItem>
+              <SelectItem value="LS">LS (Rs)</SelectItem>
+            </SelectContent>
+          </Select>
+          <Input
+            className="min-w-[200px] flex-1"
+            aria-label={`Stage ${i + 1}`}
+            value={stage.description}
+            placeholder="e.g. upon completion of Topography Survey"
+            onChange={(e) => onChange(replaceAt(value, i, { ...stage, description: e.target.value }))}
+          />
+          <span className="w-28 text-right text-sm tabular-nums">₹ {formatRs(stageAmount(stage, amount))}</span>
+          <RemoveButton label={`Remove stage ${i + 1}`} onClick={() => onChange(removeAt(value, i))} />
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button type="button" size="sm" variant="outline" className="gap-1" onClick={() => onChange([...value, { description: "", unit: "PERCENT", value: 0 }])}>
+          <Plus className="h-4 w-4" /> Add stage
+        </Button>
+        {value.length > 0 && amount > 0 ? (
+          <p className={`text-sm font-medium ${gap === 0 ? "text-emerald-500" : "text-amber-500"}`}>
+            {gap === 0
+              ? "Stages add up to the full amount"
+              : gap > 0
+                ? `₹ ${formatRs(gap)} is not covered by any stage`
+                : `Stages are ₹ ${formatRs(-gap)} more than the amount`}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export function TermsEditor({ value, validityLabel, onChange }: { value: QuotationTerms; validityLabel: string; onChange: (value: QuotationTerms) => void }) {
+  const fields = [
+    ["validity", validityLabel],
+    ["timeFrame", "Time Frame"],
+    ["inclusions", "Inclusion"],
+    ["exclusions", "Exclusion"]
+  ] as const;
+  return (
+    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+      {fields.map(([key, label]) => (
+        <Field key={key} label={label}>
+          <LinesInput label={label} value={value[key]} onChange={(lines) => onChange({ ...value, [key]: lines })} />
+        </Field>
+      ))}
+    </div>
+  );
+}
+
+export function AttachmentField({ label, value, onChange }: { label: string; value?: string | null; onChange: (url: string | null) => void }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const url = resolveAttachmentUrl(value);
+
+  const upload = async (file: File) => {
+    setUploading(true);
+    try {
+      onChange((await api.uploadFile(file)).url);
+      toast.success("File uploaded");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Upload failed");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div>
+      <span className="mb-1 block text-xs text-muted-foreground">{label} (up to 5 MB)</span>
+      <div className="flex items-center gap-2">
+        <input
+          ref={inputRef}
+          type="file"
+          className="hidden"
+          accept=".pdf,.jpg,.jpeg,.png"
+          aria-label={label}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void upload(file);
+          }}
+        />
+        <Button type="button" variant="outline" className="gap-2" disabled={uploading} onClick={() => inputRef.current?.click()}>
+          {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}
+          {value ? "Change file" : "Attach file"}
+        </Button>
+        {url ? (
+          <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm text-primary underline">
+            <Eye className="h-4 w-4" /> View
+          </a>
+        ) : null}
+      </div>
+    </div>
+  );
+}
