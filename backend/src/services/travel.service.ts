@@ -22,6 +22,13 @@ type RequestInput = {
   submit: boolean;
 };
 
+type ActionInput = {
+  action: TravelAction;
+  remarks?: string;
+  options?: Array<{ mode: RequestInput["mode"]; title: string; details: string; amount: number; link: string }>;
+  optionId?: string;
+};
+
 const PERSON = { select: { id: true, name: true, email: true, designation: true, department: true, contactNumber: true, employeeCode: true } };
 
 const DETAIL = {
@@ -30,13 +37,14 @@ const DETAIL = {
   passengers: { orderBy: { srNo: "asc" } },
   approvals: { orderBy: { createdAt: "asc" }, include: { actor: { select: { id: true, name: true, designation: true } } } },
   booking: { include: { bookedBy: { select: { id: true, name: true, designation: true } } } },
-  attachments: { orderBy: { createdAt: "asc" } }
+  attachments: { orderBy: { createdAt: "asc" } },
+  options: { orderBy: { srNo: "asc" } }
 } satisfies Prisma.TravelRequestInclude;
 
-/** Which requests a person may see: their own, their employees', or (Travel Desk and HOD) every submitted one. */
+/** Which requests a person may see: their own, their employees' (a coordinator also has their own), or (Travel Desk and HOD) every submitted one. */
 function visibleTo(actor: Actor): Prisma.TravelRequestWhereInput {
   if (actor.role === "EMPLOYEE") return { employeeId: actor.id };
-  if (actor.role === "COORDINATOR") return { coordinatorId: actor.id };
+  if (actor.role === "COORDINATOR") return { OR: [{ coordinatorId: actor.id }, { employeeId: actor.id }] };
   if (actor.role === "PMO" || actor.role === "HOD") return { status: { not: "DRAFT" } };
   return { id: "-" };
 }
@@ -102,16 +110,18 @@ const passengerRows = (input: RequestInput) =>
     mobile: p.mobile
   }));
 
-/** Sends a draft (or a request sent back for changes) to the employee's coordinator. Retries if two get the same number. */
+/** Sends a draft (or a request sent back for changes) to the employee's coordinator; a coordinator's own goes to the Travel Desk. Retries if two get the same number. */
 async function submit(actor: Actor, requestId: string) {
   const employee = await prisma.user.findUnique({
     where: { id: actor.id },
     select: { name: true, travelCoordinatorId: true, travelCoordinator: { select: { isActive: true } } }
   });
-  if (!employee?.travelCoordinatorId || !employee.travelCoordinator?.isActive) {
+  const direct = actor.role === "COORDINATOR";
+  if (!employee || (!direct && (!employee.travelCoordinatorId || !employee.travelCoordinator?.isActive))) {
     throw badRequest("You have no coordinator yet. Ask the Travel Desk to assign one, then send the request.");
   }
-  const coordinatorId = employee.travelCoordinatorId;
+  const coordinatorId = direct ? null : employee.travelCoordinatorId;
+  const toStatus = direct ? "PENDING_ADMIN" : "PENDING_COORDINATOR";
 
   for (let attempt = 0; ; attempt++) {
     try {
@@ -126,18 +136,18 @@ async function submit(actor: Actor, requestId: string) {
             actorRole: actor.role,
             action: "SUBMITTED",
             fromStatus: current.status,
-            toStatus: "PENDING_COORDINATOR",
+            toStatus,
             remarks: current.status === "CHANGES_REQUESTED" ? "Sent again after the changes" : null
           }
         });
         return tx.travelRequest.update({
           where: { id: requestId },
-          data: { status: "PENDING_COORDINATOR", requestNo, coordinatorId, submittedAt: new Date() },
+          data: { status: toStatus, requestNo, coordinatorId, submittedAt: new Date() },
           select: { id: true, requestNo: true }
         });
       });
       void auditService.log({ action: "STATUS_CHANGED", actorId: actor.id, entityType: "TravelRequest", entityId: requestId, meta: { action: "SUBMITTED" } });
-      await notify([coordinatorId], actor.id, "Travel request to review", `${employee.name} sent travel request ${updated.requestNo}.`, requestId);
+      await notify(direct ? await usersWithRole("PMO") : [coordinatorId], actor.id, "Travel request to review", `${employee.name} sent travel request ${updated.requestNo}.`, requestId);
       return updated;
     } catch (error) {
       const duplicate = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
@@ -163,7 +173,13 @@ export const travelService = {
   async get(actor: Actor, id: string) {
     const request = await prisma.travelRequest.findFirst({ where: { AND: [{ id }, visibleTo(actor)] }, include: DETAIL });
     if (!request) throw notFound("Travel request not found");
-    return request;
+    if (actor.role === "PMO" || actor.role === "HOD") return request;
+    // The options, and a rejection the HOD sent back to the Travel Desk, stay between those two.
+    return {
+      ...request,
+      options: [],
+      approvals: request.approvals.filter((a) => !(a.actorRole === "HOD" && a.action === "REJECTED" && a.toStatus === "PENDING_ADMIN"))
+    };
   },
 
   /** An employee writes a request; with `submit` it goes to their coordinator straight away. */
@@ -194,12 +210,27 @@ export const travelService = {
   },
 
   /** Forward, approve, reject, send back for changes or cancel — whatever this role may do at this step. */
-  async act(actor: Actor, id: string, action: TravelAction, remarks?: string) {
+  async act(actor: Actor, id: string, { action, remarks, options, optionId }: ActionInput) {
     const request = await this.get(actor, id);
-    const to = nextTravelStatus(actor.role, request.status, action);
+    // A coordinator may do to their own request what an employee may.
+    const role = actor.role === "COORDINATOR" && request.employeeId === actor.id ? "EMPLOYEE" : actor.role;
+    const to = nextTravelStatus(role, request.status, action);
     if (!to) throw forbidden("You cannot do this to the request at this step");
 
+    // The Travel Desk gives the HOD options to choose from; the HOD approves one of them.
+    const givesOptions = to === "PENDING_HOD";
+    if (givesOptions && !options?.length) throw badRequest("Add at least one option for the HOD to choose from");
+    const chosen = to === "APPROVED" ? request.options.find((o) => o.id === optionId) : undefined;
+    if (to === "APPROVED" && request.options.length > 0 && !chosen) throw badRequest("Select one of the options");
+
     await prisma.$transaction([
+      ...(givesOptions
+        ? [
+            prisma.travelOption.deleteMany({ where: { travelRequestId: id } }),
+            prisma.travelOption.createMany({ data: options!.map((o, i) => ({ ...o, travelRequestId: id, srNo: i + 1 })) })
+          ]
+        : []),
+      ...(chosen ? [prisma.travelOption.update({ where: { id: chosen.id }, data: { isSelected: true } })] : []),
       prisma.travelApproval.create({
         data: { travelRequestId: id, actorId: actor.id, actorRole: actor.role, action, fromStatus: request.status, toStatus: to, remarks: remarks || null }
       }),
@@ -210,14 +241,16 @@ export const travelService = {
     const no = request.requestNo ?? "";
     const employeeId = request.employeeId;
     const coordinatorId = request.coordinatorId;
-    if (to === "PENDING_ADMIN") {
+    if (to === "PENDING_ADMIN" && actor.role === "HOD") {
+      await notify(await usersWithRole("PMO"), actor.id, "Travel request rejected by the HOD", `The HOD rejected travel request ${no}: ${remarks}`, id);
+    } else if (to === "PENDING_ADMIN") {
       await notify([...(await usersWithRole("PMO"))], actor.id, "Travel request to approve", `Travel request ${no} was forwarded by the coordinator.`, id);
       await notify([employeeId], actor.id, "Travel request forwarded", `Your travel request ${no} was forwarded to the Travel Desk.`, id);
     } else if (to === "PENDING_HOD") {
-      await notify([...(await usersWithRole("HOD"))], actor.id, "Travel request to approve", `Travel request ${no} was approved by the Travel Desk.`, id);
+      await notify([...(await usersWithRole("HOD"))], actor.id, "Travel request to approve", `Travel request ${no}: choose one of the ${options!.length} option(s) and approve.`, id);
       await notify([employeeId, coordinatorId], actor.id, "Travel request approved by the Travel Desk", `Travel request ${no} is now with the HOD.`, id);
     } else if (to === "APPROVED") {
-      await notify([...(await usersWithRole("PMO"))], actor.id, "Travel request to book", `The HOD approved travel request ${no}. Book the ticket.`, id);
+      await notify([...(await usersWithRole("PMO"))], actor.id, "Travel request to book", `The HOD approved travel request ${no}${chosen ? ` with option ${chosen.srNo} (${chosen.title})` : ""}${remarks ? `: ${remarks}` : ""}. Book the ticket.`, id);
       await notify([employeeId, coordinatorId], actor.id, "Travel request approved by the HOD", `Travel request ${no} is approved; the Travel Desk will book it.`, id);
     } else {
       const what = to === "REJECTED" ? "rejected" : to === "CHANGES_REQUESTED" ? "sent back for changes" : "cancelled";

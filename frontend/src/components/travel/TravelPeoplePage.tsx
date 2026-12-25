@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { Copy, KeyRound, Loader2, Pencil, Plus, Power, Search, UserPlus, Users } from "lucide-react";
+import { Copy, FileUp, KeyRound, Loader2, Pencil, Plus, Power, Search, UserCheck, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { PageWrapper } from "@/components/PageWrapper";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
 import type { TravelCredentials, TravelPerson, TravelPersonInput } from "@/lib/domain";
+import { parseTravelPeople } from "@/lib/travel-people-import";
 import { credentialsText } from "./travel-meta";
 
 type Kind = "EMPLOYEE" | "COORDINATOR";
@@ -21,6 +22,9 @@ export default function TravelPeoplePage() {
   const [tab, setTab] = useState<Kind>("EMPLOYEE");
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<{ kind: Kind; person: TravelPerson | null } | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [assignTo, setAssignTo] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   const [credentials, setCredentials] = useState<{ name: string; credentials: TravelCredentials } | null>(null);
 
   const { data: people = [], isLoading } = useQuery({ queryKey: ["travel-people"], queryFn: () => api.getTravelPeople() });
@@ -44,6 +48,42 @@ export default function TravelPeoplePage() {
     onError: (e) => toast.error(e instanceof Error ? e.message : "Could not reset the password")
   });
 
+  const importPeople = useMutation({
+    mutationFn: async (file: File) => {
+      const list = parseTravelPeople(await file.arrayBuffer());
+      if (!list.length) throw new Error("No names found in this Excel file");
+      if (!window.confirm(`Add ${list.length} people from ${file.name} as employees? Names that already have an account are not added again.`)) return null;
+      return api.importTravelPeople(list);
+    },
+    onSuccess: async (result) => {
+      if (!result) return;
+      await refresh();
+      toast.success(
+        `${result.added} employee(s) added${result.updated ? `, ${result.updated} designation(s) filled in` : ""}${result.skipped.length ? `. Already there: ${result.skipped.join(", ")}` : ""}`,
+        { duration: 10000 }
+      );
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not read the Excel file")
+  });
+  const changeRole = useMutation({
+    mutationFn: (p: TravelPerson) => api.setTravelPersonRole(p.id, p.role === "EMPLOYEE" ? "COORDINATOR" : "EMPLOYEE"),
+    onSuccess: async (p) => {
+      setSelected([]);
+      await refresh();
+      toast.success(`${p.name} is now ${p.role === "COORDINATOR" ? "a coordinator" : "an employee"}`);
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not change the role")
+  });
+  const assign = useMutation({
+    mutationFn: () => api.assignTravelCoordinator(selected, assignTo),
+    onSuccess: async (result) => {
+      setSelected([]);
+      await refresh();
+      toast.success(`Coordinator assigned to ${result.updated} employee(s)`);
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not assign the coordinator")
+  });
+
   const q = search.trim().toLowerCase();
   const shown = people
     .filter((p) => p.role === tab)
@@ -59,9 +99,24 @@ export default function TravelPeoplePage() {
           </h1>
           <p className="page-subtitle">Add people, give them a login, and choose the coordinator who first reviews each employee's travel requests.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => navigate("/administrative/travel")}>
             Travel requests
+          </Button>
+          <input
+            ref={fileInput}
+            type="file"
+            aria-label="Excel file of employees"
+            accept=".xlsx,.xls"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) importPeople.mutate(file);
+            }}
+          />
+          <Button variant="outline" className="gap-1.5" disabled={importPeople.isPending} onClick={() => fileInput.current?.click()}>
+            {importPeople.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileUp className="h-4 w-4" />} Import Excel
           </Button>
           <Button variant="outline" className="gap-1.5" onClick={() => setEditing({ kind: "COORDINATOR", person: null })}>
             <UserPlus className="h-4 w-4" /> Add Coordinator
@@ -85,7 +140,10 @@ export default function TravelPeoplePage() {
               <button
                 key={kind}
                 type="button"
-                onClick={() => setTab(kind)}
+                onClick={() => {
+                  setTab(kind);
+                  setSelected([]);
+                }}
                 className={`px-4 py-1.5 rounded-lg text-sm ${tab === kind ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
               >
                 {kind === "EMPLOYEE" ? "Employees" : "Coordinators"} ({people.filter((p) => p.role === kind).length})
@@ -104,6 +162,33 @@ export default function TravelPeoplePage() {
           </div>
         </div>
 
+        {tab === "EMPLOYEE" && selected.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 mb-4 rounded-xl border border-primary/40 bg-primary/5 px-3 py-2 text-sm">
+            <span className="font-medium">{selected.length} selected</span>
+            <select
+              aria-label="Coordinator to assign"
+              className="px-3 py-2 rounded-lg bg-secondary/50 border border-border/50 text-sm"
+              value={assignTo}
+              onChange={(e) => setAssignTo(e.target.value)}
+            >
+              <option value="">Choose a coordinator...</option>
+              {coordinators
+                .filter((c) => c.isActive)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+            <Button size="sm" disabled={!assignTo || assign.isPending} onClick={() => assign.mutate()}>
+              Assign coordinator
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setSelected([])}>
+              Clear
+            </Button>
+          </div>
+        ) : null}
+
         {isLoading ? (
           <p className="text-sm text-muted-foreground inline-flex items-center gap-2 p-6">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading...
@@ -115,6 +200,16 @@ export default function TravelPeoplePage() {
             <table className="w-full text-sm min-w-[1000px]">
               <thead>
                 <tr className="bg-secondary/30 text-xs text-muted-foreground">
+                  {tab === "EMPLOYEE" ? (
+                    <th className="p-3 w-8">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all shown employees"
+                        checked={shown.every((p) => selected.includes(p.id))}
+                        onChange={(e) => setSelected(e.target.checked ? shown.map((p) => p.id) : [])}
+                      />
+                    </th>
+                  ) : null}
                   {(tab === "EMPLOYEE"
                     ? ["Employee ID", "Name", "Designation", "Department", "Mobile", "Email / Username", "Coordinator", "Status", ""]
                     : ["Name", "Designation", "Department", "Mobile", "Email / Username", "Employees", "Status", ""]
@@ -128,6 +223,16 @@ export default function TravelPeoplePage() {
               <tbody>
                 {shown.map((p) => (
                   <tr key={p.id} className={`border-t border-border/20 ${p.isActive ? "" : "opacity-60"}`}>
+                    {tab === "EMPLOYEE" ? (
+                      <td className="p-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${p.name}`}
+                          checked={selected.includes(p.id)}
+                          onChange={(e) => setSelected((prev) => (e.target.checked ? [...prev, p.id] : prev.filter((x) => x !== p.id)))}
+                        />
+                      </td>
+                    ) : null}
                     {tab === "EMPLOYEE" ? <td className="p-3">{p.employeeCode || "—"}</td> : null}
                     <td className="p-3 font-medium">{p.name}</td>
                     <td className="p-3">{p.designation || "—"}</td>
@@ -150,6 +255,22 @@ export default function TravelPeoplePage() {
                     </td>
                     <td className="p-3">
                       <div className="flex justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 gap-1"
+                          aria-label={`${tab === "EMPLOYEE" ? "Make coordinator" : "Make employee"}: ${p.name}`}
+                          disabled={!p.isActive || changeRole.isPending}
+                          onClick={() =>
+                            window.confirm(
+                              tab === "EMPLOYEE"
+                                ? `Make ${p.name} a coordinator? Their login will open only the coordinator's travel pages, not the employee pages (tasks, reports, hours, expenses). You can change it back.`
+                                : `Make ${p.name} an employee again?`
+                            ) && changeRole.mutate(p)
+                          }
+                        >
+                          <UserCheck className="h-4 w-4" /> {tab === "EMPLOYEE" ? "Make coordinator" : "Make employee"}
+                        </Button>
                         <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Edit ${p.name}`} title="Edit" onClick={() => setEditing({ kind: tab, person: p })}>
                           <Pencil className="h-4 w-4" />
                         </Button>
@@ -271,7 +392,7 @@ function PersonDialog({
             </label>
             <label className="text-sm space-y-1">
               <span className="block font-medium">Department</span>
-              <input className={inputClass} value={form.department} onChange={(e) => set("department", e.target.value)} required />
+              <input className={inputClass} value={form.department} onChange={(e) => set("department", e.target.value)} placeholder="Optional" />
             </label>
             {isEmployee ? (
               <label className="text-sm space-y-1">

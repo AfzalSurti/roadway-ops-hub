@@ -216,6 +216,7 @@ model TravelRequest {
   approvals     TravelApproval[]
   booking       TravelBooking?
   attachments   TravelAttachment[]
+  options       TravelOption[]
 
   @@index([employeeId])
   @@index([coordinatorId])
@@ -252,6 +253,23 @@ model TravelApproval {
   actor           User                @relation(fields: [actorId], references: [id], onDelete: Restrict)
 
   @@index([travelRequestId, createdAt])
+}
+
+/// One choice (a flight, train, hotel...) the Travel Desk gives the HOD; the HOD selects one when approving.
+model TravelOption {
+  id              String        @id @default(cuid())
+  travelRequestId String
+  srNo            Int
+  mode            TravelMode
+  title           String
+  details         String        @default("")
+  amount          Float
+  link            String        @default("")
+  isSelected      Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+  travelRequest   TravelRequest @relation(fields: [travelRequestId], references: [id], onDelete: Cascade)
+
+  @@index([travelRequestId])
 }
 
 model TravelBooking {

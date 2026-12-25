@@ -64,7 +64,7 @@ export function TravelRequestForm({
       return existing ? api.updateTravelRequest(existing.id, payload) : api.createTravelRequest(payload);
     },
     onSuccess: (request, submit) => {
-      toast.success(submit ? `Request ${request.requestNo ?? ""} sent to your coordinator` : "Draft saved");
+      toast.success(submit ? `Request ${request.requestNo ?? ""} sent to ${request.status === "PENDING_ADMIN" ? "the Travel Desk" : "your coordinator"}` : "Draft saved");
       onSaved(request);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Could not save the request")

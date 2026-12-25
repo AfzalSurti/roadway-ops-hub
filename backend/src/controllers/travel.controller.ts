@@ -15,6 +15,15 @@ export const travelController = {
   async updatePerson(req: Request, res: Response) {
     return sendSuccess(res, await travelPeopleService.update(req.params.id, req.body));
   },
+  async importPeople(req: Request, res: Response) {
+    return sendSuccess(res, await travelPeopleService.importPeople(req.body.people), 201);
+  },
+  async assignCoordinator(req: Request, res: Response) {
+    return sendSuccess(res, await travelPeopleService.assignCoordinator(req.body.employeeIds, req.body.coordinatorId));
+  },
+  async setPersonRole(req: Request, res: Response) {
+    return sendSuccess(res, await travelPeopleService.setRole(req.params.id, req.body.role));
+  },
   async setPersonActive(req: Request, res: Response) {
     return sendSuccess(res, await travelPeopleService.setActive(req.params.id, req.body.active));
   },
@@ -38,7 +47,7 @@ export const travelController = {
     return sendSuccess(res, await travelService.update(actor(req), req.params.id, req.body));
   },
   async act(req: Request, res: Response) {
-    return sendSuccess(res, await travelService.act(actor(req), req.params.id, req.body.action, req.body.remarks));
+    return sendSuccess(res, await travelService.act(actor(req), req.params.id, req.body));
   },
   async book(req: Request, res: Response) {
     return sendSuccess(res, await travelService.book(actor(req), req.params.id, req.body));

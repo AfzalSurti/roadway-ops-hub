@@ -88,9 +88,9 @@ export default function TravelRequestsPage() {
     role === "PMO"
       ? "Travel Desk — approve requests, book tickets and keep the Annexure A records."
       : role === "HOD"
-        ? "Travel requests approved by the Travel Desk wait for your approval here."
+        ? "Travel requests approved by the Travel Desk wait here: select one of its options and approve."
         : role === "COORDINATOR"
-          ? "Review your employees' travel requests and forward them to the Travel Desk."
+          ? "Review your employees' travel requests, or ask for travel yourself — your own request goes straight to the Travel Desk."
           : "Ask for official travel, follow its approval and download your ticket.";
 
   return (
@@ -108,7 +108,7 @@ export default function TravelRequestsPage() {
               <Users className="h-4 w-4" /> Employees &amp; Coordinators
             </Button>
           ) : null}
-          {role === "EMPLOYEE" ? (
+          {role === "EMPLOYEE" || role === "COORDINATOR" ? (
             <Button className="gap-1.5" onClick={() => setCreating(true)}>
               <Plus className="h-4 w-4" /> New Travel Request
             </Button>

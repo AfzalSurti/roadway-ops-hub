@@ -56,6 +56,7 @@ import type {
   ProjectBillingSummary,
   SalesPlanRow,
   TravelBookingInput,
+  TravelOptionInput,
   TravelCredentials,
   TravelPerson,
   TravelPersonInput,
@@ -2389,6 +2390,24 @@ export const api = {
     return request<TravelPerson>(`/travel/people/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
   },
 
+  importTravelPeople(people: Array<{ name: string; designation: string }>) {
+    return request<{ added: number; updated: number; skipped: string[] }>("/travel/people/import", {
+      method: "POST",
+      body: JSON.stringify({ people })
+    });
+  },
+
+  assignTravelCoordinator(employeeIds: string[], coordinatorId: string | null) {
+    return request<{ updated: number }>("/travel/people/assign-coordinator", {
+      method: "POST",
+      body: JSON.stringify({ employeeIds, coordinatorId })
+    });
+  },
+
+  setTravelPersonRole(id: string, role: "EMPLOYEE" | "COORDINATOR") {
+    return request<TravelPerson>(`/travel/people/${id}/role`, { method: "POST", body: JSON.stringify({ role }) });
+  },
+
   setTravelPersonActive(id: string, active: boolean) {
     return request<TravelPerson>(`/travel/people/${id}/active`, { method: "POST", body: JSON.stringify({ active }) });
   },
@@ -2419,10 +2438,15 @@ export const api = {
     return request<TravelRequestDetail>(`/travel/requests/${id}`, { method: "PUT", body: JSON.stringify(payload) });
   },
 
-  actOnTravelRequest(id: string, action: "FORWARDED" | "APPROVED" | "REJECTED" | "CHANGES_REQUESTED" | "CANCELLED", remarks?: string) {
+  actOnTravelRequest(
+    id: string,
+    action: "FORWARDED" | "APPROVED" | "REJECTED" | "CHANGES_REQUESTED" | "CANCELLED",
+    remarks?: string,
+    choice: { options?: TravelOptionInput[]; optionId?: string } = {}
+  ) {
     return request<TravelRequestDetail>(`/travel/requests/${id}/action`, {
       method: "POST",
-      body: JSON.stringify({ action, remarks })
+      body: JSON.stringify({ action, remarks, ...choice })
     });
   },
 

@@ -13,7 +13,8 @@ const STEPS: Partial<Record<Role, Partial<Record<TravelRequestStatus, Partial<Re
     BOOKED: { CANCELLED: "CANCELLED" }
   },
   HOD: {
-    PENDING_HOD: { APPROVED: "APPROVED", CHANGES_REQUESTED: "CHANGES_REQUESTED", REJECTED: "REJECTED" }
+    // A rejection goes back to the Travel Desk, which gives other options or answers the employee.
+    PENDING_HOD: { APPROVED: "APPROVED", REJECTED: "PENDING_ADMIN" }
   },
   EMPLOYEE: {
     DRAFT: { CANCELLED: "CANCELLED" },

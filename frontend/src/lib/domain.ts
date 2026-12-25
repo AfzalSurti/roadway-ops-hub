@@ -1750,6 +1750,10 @@ export type TravelRequestSummary = {
   _count: { passengers: number; attachments: number };
 };
 
+/** One choice the Travel Desk gives the HOD. Sent only to those two. */
+export type TravelOptionInput = { mode: TravelMode; title: string; details: string; amount: number; link: string };
+export type TravelOption = TravelOptionInput & { id: string; srNo: number; isSelected: boolean };
+
 export type TravelRequestDetail = Omit<TravelRequestSummary, "employee" | "coordinator" | "booking" | "_count"> & {
   employeeId: string;
   coordinatorId: string | null;
@@ -1777,6 +1781,7 @@ export type TravelRequestDetail = Omit<TravelRequestSummary, "employee" | "coord
     bookedBy: TravelPersonRef;
   } | null;
   attachments: Array<{ id: string; attachmentId: string; fileName: string; mimeType: string; url: string; createdAt: string }>;
+  options: TravelOption[];
 };
 
 export type TravelBookingInput = {

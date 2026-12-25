@@ -1,4 +1,4 @@
-import type { Role, TravelAction, TravelMode, TravelRequestStatus } from "@/lib/domain";
+import type { Role, TravelAction, TravelMode, TravelOptionInput, TravelRequestStatus } from "@/lib/domain";
 
 export const STATUS_LABEL: Record<TravelRequestStatus, string> = {
   DRAFT: "Draft",
@@ -25,6 +25,50 @@ export const STATUS_CLASS: Record<TravelRequestStatus, string> = {
 };
 
 export const MODE_LABEL: Record<TravelMode, string> = { FLIGHT: "Flight", TRAIN: "Train", BUS: "Bus", CAB: "Cab", HOTEL: "Hotel" };
+
+/** Where the Travel Desk looks for and books each mode. Change the list here. */
+export const BOOKING_SITES: Record<TravelMode, Array<{ name: string; url: string }>> = {
+  FLIGHT: [
+    { name: "MakeMyTrip", url: "https://www.makemytrip.com/flights/" },
+    { name: "Cleartrip", url: "https://www.cleartrip.com/flights" },
+    { name: "EaseMyTrip", url: "https://www.easemytrip.com/flights.html" },
+    { name: "Google Flights", url: "https://www.google.com/travel/flights" }
+  ],
+  TRAIN: [{ name: "IRCTC", url: "https://www.irctc.co.in/nget/train-search" }],
+  BUS: [
+    { name: "redBus", url: "https://www.redbus.in/" },
+    { name: "AbhiBus", url: "https://www.abhibus.com/" },
+    { name: "GSRTC", url: "https://www.gsrtc.in/" }
+  ],
+  CAB: [
+    { name: "MakeMyTrip Cabs", url: "https://www.makemytrip.com/cabs/" },
+    { name: "Savaari", url: "https://www.savaari.com/" }
+  ],
+  HOTEL: [
+    { name: "MakeMyTrip Hotels", url: "https://www.makemytrip.com/hotels/" },
+    { name: "Booking.com", url: "https://www.booking.com/" },
+    { name: "Goibibo Hotels", url: "https://www.goibibo.com/hotels/" }
+  ]
+};
+
+/** An option while the Travel Desk types it. */
+export type OptionDraft = { mode: TravelMode; title: string; details: string; amount: string; link: string };
+
+/** The options to send, or null while a started one has no name or amount, or none is written. Empty rows are dropped. */
+export function optionsToSend(drafts: OptionDraft[]): TravelOptionInput[] | null {
+  const started = drafts.filter((d) => [d.title, d.details, d.amount, d.link].some((v) => v.trim()));
+  if (!started.length || started.some((d) => !d.title.trim() || d.amount.trim() === "" || !(Number(d.amount) >= 0))) return null;
+  return started.map((d) => {
+    const link = d.link.trim();
+    return {
+      mode: d.mode,
+      title: d.title.trim(),
+      details: d.details.trim(),
+      amount: Number(d.amount),
+      link: link && !/^https?:\/\//i.test(link) ? `https://${link}` : link
+    };
+  });
+}
 
 export const ACTION_LABEL: Record<TravelAction, string> = {
   SUBMITTED: "Submitted",

@@ -10,19 +10,20 @@ import { resolveAttachmentUrl } from "@/lib/attachments";
 import { useAuth } from "@/lib/auth";
 import type { Role, TravelRequestDetail, TravelRequestStatus } from "@/lib/domain";
 import { downloadTravelAnnexurePdf } from "@/lib/travel-annexure-pdf";
+import { BookingSites, OptionsEditor, OptionsList } from "./TravelOptions";
 import { StatusBadge } from "./TravelRequestsPage";
 import { TravelRequestForm } from "./TravelRequestForm";
-import { ACTION_LABEL, MODE_LABEL, ROLE_LABEL, STEPS, fmtDate, fmtDateTime, travelBase } from "./travel-meta";
+import { ACTION_LABEL, MODE_LABEL, ROLE_LABEL, STEPS, fmtDate, fmtDateTime, optionsToSend, travelBase, type OptionDraft } from "./travel-meta";
 
 type Act = "FORWARDED" | "APPROVED" | "REJECTED" | "CHANGES_REQUESTED" | "CANCELLED";
 
 /** The buttons each role gets at each step (the server checks the same rules). */
-function actionsFor(role: Role | undefined, status: TravelRequestStatus): Act[] {
-  if (role === "COORDINATOR" && status === "PENDING_COORDINATOR") return ["FORWARDED", "CHANGES_REQUESTED", "REJECTED"];
+function actionsFor(role: Role | undefined, status: TravelRequestStatus, own: boolean): Act[] {
+  if (role === "COORDINATOR" && !own && status === "PENDING_COORDINATOR") return ["FORWARDED", "CHANGES_REQUESTED", "REJECTED"];
   if (role === "PMO" && status === "PENDING_ADMIN") return ["APPROVED", "CHANGES_REQUESTED", "REJECTED"];
   if (role === "PMO" && (status === "APPROVED" || status === "BOOKED")) return ["CANCELLED"];
-  if (role === "HOD" && status === "PENDING_HOD") return ["APPROVED", "CHANGES_REQUESTED", "REJECTED"];
-  if (role === "EMPLOYEE" && ["DRAFT", "CHANGES_REQUESTED", "PENDING_COORDINATOR", "PENDING_ADMIN", "PENDING_HOD"].includes(status)) return ["CANCELLED"];
+  if (role === "HOD" && status === "PENDING_HOD") return ["APPROVED", "REJECTED"];
+  if (own && ["DRAFT", "CHANGES_REQUESTED", "PENDING_COORDINATOR", "PENDING_ADMIN", "PENDING_HOD"].includes(status)) return ["CANCELLED"];
   return [];
 }
 
@@ -33,6 +34,13 @@ const BUTTON: Record<Act, { label: string; variant: "default" | "outline" | "des
   REJECTED: { label: "Reject", variant: "destructive" },
   CANCELLED: { label: "Cancel request", variant: "outline" }
 };
+
+/** What the button says for this role: the Travel Desk sends options, the HOD approves one or returns it to the desk. */
+function buttonLabel(action: Act, role: Role | undefined) {
+  if (role === "PMO" && action === "APPROVED") return "Send options to HOD";
+  if (role === "HOD" && action === "REJECTED") return "Reject to Travel Desk";
+  return BUTTON[action].label;
+}
 
 const inputClass = "w-full px-3 py-2 rounded-lg bg-secondary/50 border border-border/50 text-sm";
 
@@ -58,6 +66,9 @@ export default function TravelRequestDetailPage() {
   const queryClient = useQueryClient();
   const [remarks, setRemarks] = useState("");
   const [editing, setEditing] = useState(false);
+  // null until the Travel Desk types; then what it typed.
+  const [optionDrafts, setOptionDrafts] = useState<OptionDraft[] | null>(null);
+  const [optionId, setOptionId] = useState<string>();
 
   const { data: request, isLoading, error } = useQuery({ queryKey: ["travel-request", id], queryFn: () => api.getTravelRequest(id) });
 
@@ -66,10 +77,26 @@ export default function TravelRequestDetailPage() {
     await queryClient.invalidateQueries({ queryKey: ["travel-requests"] });
   };
 
+  const blankOption: OptionDraft = { mode: request?.mode ?? "FLIGHT", title: "", details: "", amount: "", link: "" };
+  const drafts =
+    optionDrafts ??
+    (request?.options.length
+      ? request.options.map((o) => ({ mode: o.mode, title: o.title, details: o.details, amount: String(o.amount), link: o.link }))
+      : [blankOption, blankOption, blankOption]);
+  const options = optionsToSend(drafts);
+
   const act = useMutation({
-    mutationFn: (action: Act) => api.actOnTravelRequest(id, action, remarks.trim() || undefined),
+    mutationFn: (action: Act) =>
+      api.actOnTravelRequest(
+        id,
+        action,
+        remarks.trim() || undefined,
+        action !== "APPROVED" ? {} : role === "PMO" ? { options: options ?? [] } : { optionId }
+      ),
     onSuccess: async (next, action) => {
       setRemarks("");
+      setOptionDrafts(null);
+      setOptionId(undefined);
       await refresh(next);
       toast.success(ACTION_LABEL[action]);
     },
@@ -93,9 +120,15 @@ export default function TravelRequestDetailPage() {
     );
   }
 
-  const actions = actionsFor(role, request.status);
+  const own = request.employeeId === user?.id;
+  const actions = actionsFor(role, request.status, own);
+  const givingOptions = role === "PMO" && request.status === "PENDING_ADMIN";
+  const choosing = role === "HOD" && request.status === "PENDING_HOD";
+  const last = request.approvals.at(-1);
+  const returnedByHod = givingOptions && last?.actorRole === "HOD" && last.action === "REJECTED";
+  const notReady = (a: Act) => a === "APPROVED" && ((givingOptions && !options) || (choosing && request.options.length > 0 && !optionId));
   const needsRemarks = (a: Act) => a === "REJECTED" || a === "CHANGES_REQUESTED" || a === "CANCELLED";
-  const canEdit = role === "EMPLOYEE" && (request.status === "DRAFT" || request.status === "CHANGES_REQUESTED");
+  const canEdit = own && (request.status === "DRAFT" || request.status === "CHANGES_REQUESTED");
   const stopped = ["REJECTED", "CANCELLED", "CHANGES_REQUESTED"].includes(request.status);
 
   return (
@@ -158,6 +191,21 @@ export default function TravelRequestDetailPage() {
 
       <div className="grid lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
+          {returnedByHod ? (
+            <div className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
+              <strong>The HOD rejected this request</strong> — “{last.remarks}”. Send other options, or reject it / send it back to the employee.
+            </div>
+          ) : null}
+          {givingOptions ? (
+            <OptionsEditor mode={request.mode} drafts={drafts} onChange={setOptionDrafts} />
+          ) : request.options.length ? (
+            <OptionsList
+              options={request.options}
+              selectedId={choosing ? optionId : request.options.find((o) => o.isSelected)?.id}
+              onSelect={choosing ? setOptionId : undefined}
+            />
+          ) : null}
+
           <section className="glass-panel p-4">
             <h2 className="font-semibold mb-3">Employee Details</h2>
             <Info
@@ -256,7 +304,7 @@ export default function TravelRequestDetailPage() {
               <textarea
                 aria-label="Remarks"
                 className={`${inputClass} min-h-24`}
-                placeholder="Remarks (needed to reject, send back or cancel)"
+                placeholder={choosing ? "Remarks for the Travel Desk (needed to reject)" : "Remarks (needed to reject, send back or cancel)"}
                 value={remarks}
                 onChange={(e) => setRemarks(e.target.value)}
               />
@@ -265,16 +313,21 @@ export default function TravelRequestDetailPage() {
                   <Button
                     key={a}
                     variant={BUTTON[a].variant}
-                    disabled={act.isPending || (needsRemarks(a) && !remarks.trim())}
+                    disabled={act.isPending || (needsRemarks(a) && !remarks.trim()) || notReady(a)}
                     onClick={() => {
                       if (a === "CANCELLED" && !window.confirm("Cancel this travel request?")) return;
                       act.mutate(a);
                     }}
                   >
-                    {BUTTON[a].label}
+                    {buttonLabel(a, role)}
                   </Button>
                 ))}
               </div>
+              {notReady("APPROVED") ? (
+                <p className="text-xs text-muted-foreground">
+                  {givingOptions ? "Write at least one option with a name and amount to send it to the HOD." : "Select an option to approve."}
+                </p>
+              ) : null}
             </section>
           ) : null}
 
@@ -289,7 +342,7 @@ export default function TravelRequestDetailPage() {
                     <span
                       className={`absolute -left-[5px] mt-1.5 h-2.5 w-2.5 rounded-full ${a.action === "REJECTED" || a.action === "CANCELLED" ? "bg-destructive" : a.action === "CHANGES_REQUESTED" ? "bg-orange-500" : "bg-primary"}`}
                     />
-                    <p className="text-sm font-medium">{ACTION_LABEL[a.action]}</p>
+                    <p className="text-sm font-medium">{a.action === "REJECTED" && a.toStatus === "PENDING_ADMIN" ? "Rejected — back to the Travel Desk" : a.toStatus === "PENDING_HOD" ? "Sent to the HOD" : ACTION_LABEL[a.action]}</p>
                     <p className="text-xs text-muted-foreground">
                       {a.actor.name} · {ROLE_LABEL[a.actorRole] ?? a.actorRole} · {fmtDateTime(a.createdAt)}
                     </p>
@@ -361,10 +414,11 @@ function Tickets({ request, canRemove, onRemoved }: { request: TravelRequestDeta
 /** The Travel Desk books an approved request: booking details and the ticket files. */
 function BookingForm({ request, onSaved }: { request: TravelRequestDetail; onSaved: (next: TravelRequestDetail) => Promise<void> }) {
   const b = request.booking;
+  const chosen = request.options.find((o) => o.isSelected);
   const [form, setForm] = useState({
     bookingDate: b?.bookingDate.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
     pnrNo: b?.pnrNo ?? "",
-    amount: b ? String(b.amount) : "",
+    amount: b ? String(b.amount) : chosen ? String(chosen.amount) : "",
     ticketSentTo: b?.ticketSentTo ?? `Employee — ${request.employee.name}`,
     bookingNo: b?.bookingNo ?? ""
   });
@@ -412,6 +466,7 @@ function BookingForm({ request, onSaved }: { request: TravelRequestDetail; onSav
   return (
     <section className="glass-panel p-4 space-y-3">
       <h2 className="font-semibold">{b ? "Booking Details" : "Book the Ticket"}</h2>
+      <BookingSites mode={chosen?.mode ?? request.mode} />
       <div className="grid sm:grid-cols-2 gap-3">
         <label className="text-sm space-y-1">
           <span className="block font-medium">Date of Booking</span>

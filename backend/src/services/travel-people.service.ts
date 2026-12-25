@@ -57,6 +57,17 @@ async function findPerson(id: string) {
 
 const usernameTaken = async (candidate: string) => Boolean(await prisma.user.findUnique({ where: { username: candidate }, select: { id: true } }));
 
+/** An unused email for a new person: username@company. The username is unique, but its email may belong to someone else. */
+async function freeEmail(username: string) {
+  let candidate = username;
+  for (let n = 2; await prisma.user.findUnique({ where: { email: `${candidate}@${env.COMPANY_EMAIL_DOMAIN}` }, select: { id: true } }); n++) {
+    candidate = `${username}${n}`;
+  }
+  return `${candidate}@${env.COMPANY_EMAIL_DOMAIN}`;
+}
+
+const nameKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+
 /** Employees and coordinators: the Travel Desk (PMO) adds them, gives them a login and maps employees to coordinators. */
 export const travelPeopleService = {
   list() {
@@ -79,12 +90,7 @@ export const travelPeopleService = {
     if (email) {
       if (await prisma.user.findUnique({ where: { email }, select: { id: true } })) throw conflict(`${email} is already used`);
     } else {
-      // username is unique, but an email may still be taken by someone without that username.
-      let candidate = username;
-      for (let n = 2; await prisma.user.findUnique({ where: { email: `${candidate}@${env.COMPANY_EMAIL_DOMAIN}` }, select: { id: true } }); n++) {
-        candidate = `${username}${n}`;
-      }
-      email = `${candidate}@${env.COMPANY_EMAIL_DOMAIN}`;
+      email = await freeEmail(username);
     }
 
     const password = temporaryPassword();
@@ -105,6 +111,73 @@ export const travelPeopleService = {
       select: PERSON_SELECT
     });
     return { person: user, credentials: { username, email, password } };
+  },
+
+  /**
+   * Adds everyone in an Excel list as an employee. A name that already has an account is not added again; its designation is
+   * filled in if it was blank. Nobody knows the first password: the Travel Desk makes a login for each person who needs one.
+   */
+  async importPeople(rows: Array<{ name: string; designation: string }>) {
+    const users = await prisma.user.findMany({ select: { id: true, name: true, role: true, designation: true } });
+    const byName = new Map(users.map((u) => [nameKey(u.name), u]));
+    const passwordHash = await hashPassword(temporaryPassword());
+    const result = { added: 0, updated: 0, skipped: [] as string[] };
+
+    for (const row of rows) {
+      const name = row.name.trim().replace(/\s+/g, " ");
+      const designation = row.designation.trim().replace(/\s+/g, " ") || null;
+      const existing = byName.get(nameKey(name));
+      if (existing) {
+        if (designation && !existing.designation && (existing.role === "EMPLOYEE" || existing.role === "COORDINATOR")) {
+          await prisma.user.update({ where: { id: existing.id }, data: { designation } });
+          existing.designation = designation;
+          result.updated++;
+        } else {
+          result.skipped.push(name);
+        }
+        continue;
+      }
+      const username = await uniqueUsername(name, usernameTaken);
+      const user = await prisma.user.create({
+        data: { name, designation, username, email: await freeEmail(username), role: "EMPLOYEE", passwordHash, mustChangePassword: true },
+        select: { id: true, name: true, role: true, designation: true }
+      });
+      byName.set(nameKey(name), user);
+      result.added++;
+    }
+    return result;
+  },
+
+  /** Gives many employees the same coordinator at once (null takes it away). */
+  async assignCoordinator(employeeIds: string[], coordinatorId: string | null) {
+    await checkCoordinator(coordinatorId);
+    const { count } = await prisma.user.updateMany({
+      where: { id: { in: employeeIds }, role: "EMPLOYEE" },
+      data: { travelCoordinatorId: coordinatorId }
+    });
+    return { updated: count };
+  },
+
+  /** Makes an employee a coordinator, or a coordinator an employee again. They log in again to get the right pages. */
+  async setRole(id: string, role: "EMPLOYEE" | "COORDINATOR") {
+    const person = await findPerson(id);
+    if (role === "EMPLOYEE" && person.role === "COORDINATOR") {
+      const [employees, waiting] = await Promise.all([
+        prisma.user.count({ where: { travelCoordinatorId: id } }),
+        prisma.travelRequest.count({ where: { coordinatorId: id, status: "PENDING_COORDINATOR" } })
+      ]);
+      if (employees > 0) throw badRequest(`Move this coordinator's ${employees} employee(s) to another coordinator first`);
+      if (waiting > 0) throw badRequest(`${waiting} travel request(s) still wait for this coordinator's review`);
+    }
+    const [user] = await prisma.$transaction([
+      prisma.user.update({
+        where: { id },
+        data: { role, travelCoordinatorId: role === "COORDINATOR" ? null : undefined },
+        select: PERSON_SELECT
+      }),
+      prisma.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } })
+    ]);
+    return user;
   },
 
   async update(id: string, input: PersonInput) {

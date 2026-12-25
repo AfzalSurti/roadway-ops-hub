@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
+import * as XLSX from "xlsx";
 import { nextTravelStatus, temporaryPassword, uniqueUsername, usernameBase } from "../../../backend/src/utils/travel-workflow";
 import { travelActionSchema, travelPersonSchema, travelRequestSchema } from "../../../backend/src/validators/travel.validator";
 import { api, authStorage } from "@/lib/api";
@@ -11,7 +12,8 @@ import { buildTravelAnnexurePdf } from "@/lib/travel-annexure-pdf";
 import type { TravelRequestDetail } from "@/lib/domain";
 import { TravelRequestForm } from "@/components/travel/TravelRequestForm";
 import TravelPeoplePage from "@/components/travel/TravelPeoplePage";
-import { credentialsText } from "@/components/travel/travel-meta";
+import { parseTravelPeople } from "@/lib/travel-people-import";
+import { credentialsText, optionsToSend } from "@/components/travel/travel-meta";
 import TravelRequestDetailPage from "@/components/travel/TravelRequestDetailPage";
 
 afterEach(() => {
@@ -23,7 +25,9 @@ it("moves a request employee → coordinator → Travel Desk → HOD → booking
   expect(nextTravelStatus("COORDINATOR", "PENDING_COORDINATOR", "FORWARDED")).toBe("PENDING_ADMIN");
   expect(nextTravelStatus("PMO", "PENDING_ADMIN", "APPROVED")).toBe("PENDING_HOD");
   expect(nextTravelStatus("HOD", "PENDING_HOD", "APPROVED")).toBe("APPROVED");
-  expect(nextTravelStatus("HOD", "PENDING_HOD", "CHANGES_REQUESTED")).toBe("CHANGES_REQUESTED");
+  // The HOD's rejection goes back to the Travel Desk, never straight to the employee.
+  expect(nextTravelStatus("HOD", "PENDING_HOD", "REJECTED")).toBe("PENDING_ADMIN");
+  expect(nextTravelStatus("HOD", "PENDING_HOD", "CHANGES_REQUESTED")).toBeNull();
   expect(nextTravelStatus("PMO", "PENDING_ADMIN", "REJECTED")).toBe("REJECTED");
   // Out of turn: the HOD before the Travel Desk, the Travel Desk before the coordinator, anything after a rejection.
   expect(nextTravelStatus("HOD", "PENDING_ADMIN", "APPROVED")).toBeNull();
@@ -99,8 +103,14 @@ const detail: TravelRequestDetail = {
     { id: "a2", actorRole: "HOD", action: "APPROVED", fromStatus: "PENDING_HOD", toStatus: "APPROVED", remarks: null, createdAt: "2026-12-25T09:00:00.000Z", actor: { id: "h1", name: "Nirav Shah", designation: "Head of Department" } }
   ],
   booking: { bookingDate: "2026-12-26T00:00:00.000Z", pnrNo: "PNR4455667788", amount: 2450.5, ticketSentTo: "Employee — Afzal Surti", bookingNo: "BK-91", bookedBy: { id: "m1", name: "Travel Desk Incharge", designation: null } },
-  attachments: [{ id: "ta1", attachmentId: "att1", fileName: "ticket.pdf", mimeType: "application/pdf", url: "/uploads/ticket.pdf", createdAt: "2026-12-26T05:00:00.000Z" }]
+  attachments: [{ id: "ta1", attachmentId: "att1", fileName: "ticket.pdf", mimeType: "application/pdf", url: "/uploads/ticket.pdf", createdAt: "2026-12-26T05:00:00.000Z" }],
+  options: []
 };
+
+const options = [
+  { id: "o1", srNo: 1, mode: "FLIGHT" as const, title: "IndiGo 6E-2031", details: "07:10, direct", amount: 5400, link: "", isSelected: false },
+  { id: "o2", srNo: 2, mode: "TRAIN" as const, title: "Rajdhani 12951", details: "3A", amount: 2450, link: "https://www.irctc.co.in/", isSelected: false }
+];
 
 it("fills the Annexure A form with the request, passengers, approver and booking", () => {
   const text = buildTravelAnnexurePdf(detail).output();
@@ -210,18 +220,89 @@ it("adds an employee with a coordinator and shows the login to give them", async
   );
 });
 
-it("lets the HOD approve, and needs remarks to reject", async () => {
+it("lets the HOD select an option and approve, and needs remarks to reject", async () => {
   authStorage.setSession({ accessToken: "a", refreshToken: "r".repeat(30), user: { id: "h1", name: "Nirav Shah", email: "h@x.in", role: "HOD" } });
-  vi.spyOn(api, "getTravelRequest").mockResolvedValue({ ...detail, status: "PENDING_HOD", booking: null, attachments: [] });
+  vi.spyOn(api, "getTravelRequest").mockResolvedValue({ ...detail, status: "PENDING_HOD", booking: null, attachments: [], options });
   const act = vi.spyOn(api, "actOnTravelRequest").mockResolvedValue({ ...detail, status: "APPROVED", booking: null, attachments: [] });
   wrap(<TravelRequestDetailPage />, "/hod/travel/t1", "/hod/travel/:id");
 
   expect(await screen.findByText("Pending HOD Approval")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /^Reject/ })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: /Send back/ })).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Remarks"), { target: { value: "Go by train" } });
-  expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: /^Reject/ })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("radio", { name: /Rajdhani/ }));
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-  await waitFor(() => expect(act).toHaveBeenCalledWith("t1", "APPROVED", "Go by train"));
+  await waitFor(() => expect(act).toHaveBeenCalledWith("t1", "APPROVED", "Go by train", { optionId: "o2" }));
+});
+
+it("lets the Travel Desk see the booking websites and send options, after the HOD rejected the first ones", async () => {
+  authStorage.setSession({ accessToken: "a", refreshToken: "r".repeat(30), user: { id: "m1", name: "Desk", email: "d@x.in", role: "PMO" } });
+  const rejected = { ...detail.approvals[1], id: "a3", action: "REJECTED" as const, toStatus: "PENDING_ADMIN" as const, remarks: "Too costly" };
+  vi.spyOn(api, "getTravelRequest").mockResolvedValue({ ...detail, status: "PENDING_ADMIN", booking: null, attachments: [], approvals: [detail.approvals[0], rejected] });
+  const act = vi.spyOn(api, "actOnTravelRequest").mockResolvedValue({ ...detail, status: "PENDING_HOD", booking: null, attachments: [], options });
+  wrap(<TravelRequestDetailPage />, "/administrative/travel/t1", "/administrative/travel/:id");
+
+  expect(await screen.findByText(/The HOD rejected this request/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /IRCTC/ })).toHaveAttribute("href", "https://www.irctc.co.in/nget/train-search");
+  const send = screen.getByRole("button", { name: "Send options to HOD" });
+  expect(send).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Option 1 name"), { target: { value: "Rajdhani 12951" } });
+  fireEvent.change(screen.getByLabelText("Option 1 amount"), { target: { value: "2450" } });
+  fireEvent.click(send);
+  await waitFor(() =>
+    expect(act).toHaveBeenCalledWith("t1", "APPROVED", undefined, { options: [{ mode: "TRAIN", title: "Rajdhani 12951", details: "", amount: 2450, link: "" }] })
+  );
+});
+
+it("drops empty options, refuses half-written ones and completes links", () => {
+  const blank = { mode: "BUS" as const, title: "", details: "", amount: "", link: "" };
+  expect(optionsToSend([blank])).toBeNull();
+  expect(optionsToSend([{ ...blank, title: "GSRTC Volvo" }])).toBeNull();
+  const sent = optionsToSend([{ ...blank, title: "GSRTC Volvo", amount: "650", link: "gsrtc.in/x" }, blank]);
+  expect(sent).toEqual([{ mode: "BUS", title: "GSRTC Volvo", details: "", amount: 650, link: "https://gsrtc.in/x" }]);
+  expect(travelActionSchema.safeParse({ action: "APPROVED", options: sent }).success).toBe(true);
+  expect(travelActionSchema.safeParse({ action: "APPROVED", options: [{ ...sent![0], link: "javascript:alert(1)" }] }).success).toBe(false);
+});
+
+it("lets a coordinator cancel their own request but not review it", async () => {
+  authStorage.setSession({ accessToken: "a", refreshToken: "r".repeat(30), user: { id: "e1", name: "Riya Shah", email: "r@x.in", role: "COORDINATOR" } });
+  vi.spyOn(api, "getTravelRequest").mockResolvedValue({ ...detail, status: "PENDING_ADMIN", coordinatorId: null, coordinator: null, booking: null, attachments: [] });
+  wrap(<TravelRequestDetailPage />, "/coordinator/travel/t1", "/coordinator/travel/:id");
+  expect(await screen.findByRole("button", { name: "Cancel request" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Forward/ })).not.toBeInTheDocument();
+});
+
+it("reads only names and designations from the employee Excel", () => {
+  const sheet = XLSX.utils.aoa_to_sheet([
+    ["Sr.No", "Emp Code", "Name", "Desigantion ", "Highest Education "],
+    [1, "X1", "Asha  Rao ", " SITE ENGINEER ", "BE"],
+    [2, "", "", "", ""]
+  ]);
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, "Sheet1");
+  expect(parseTravelPeople(XLSX.write(book, { type: "array", bookType: "xlsx" }))).toEqual([{ name: "Asha Rao", designation: "SITE ENGINEER" }]);
+});
+
+it("makes an employee a coordinator and assigns a coordinator to the selected employees", async () => {
+  const base = { isActive: true, email: "x@x.in", username: "x", _count: { travelEmployees: 0 } };
+  vi.spyOn(api, "getTravelPeople").mockResolvedValue([
+    { ...base, id: "c1", name: "Riya Shah", role: "COORDINATOR" } as any,
+    { ...base, id: "e1", name: "Asha Rao", role: "EMPLOYEE" } as any,
+    { ...base, id: "e2", name: "Ravi Jain", role: "EMPLOYEE" } as any
+  ]);
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const role = vi.spyOn(api, "setTravelPersonRole").mockResolvedValue({ id: "e1", name: "Asha Rao", role: "COORDINATOR" } as any);
+  const assign = vi.spyOn(api, "assignTravelCoordinator").mockResolvedValue({ updated: 2 });
+  wrap(<TravelPeoplePage />);
+
+  fireEvent.click(await screen.findByLabelText("Select all shown employees"));
+  fireEvent.change(screen.getByLabelText("Coordinator to assign"), { target: { value: "c1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Assign coordinator" }));
+  await waitFor(() => expect(assign).toHaveBeenCalledWith(["e1", "e2"], "c1"));
+  fireEvent.click(screen.getByRole("button", { name: "Make coordinator: Asha Rao" }));
+  await waitFor(() => expect(role).toHaveBeenCalledWith("e1", "COORDINATOR"));
 });
 
 it("shows the employee the booking and the ticket to download", async () => {
