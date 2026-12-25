@@ -731,8 +731,10 @@ export type SalesPlanRow = {
   projectNumber: string;
   projectName: string;
   clientName: string;
-  /** Work order value without GST. */
+  /** Initial project cost: the work order value without GST. */
   projectCost: number;
+  /** Excess amount added later; Total Project Cost = projectCost + excessAmount. Starts at 0. */
+  excessAmount: number;
   /** Sale up to 31 March before the year: as typed in for the year, else passed (without GST) in bills dated before it or with no date. */
   uptoDateSale: number;
   /** The sale up to date worked out from the bills; differs from uptoDateSale when one was typed in. */

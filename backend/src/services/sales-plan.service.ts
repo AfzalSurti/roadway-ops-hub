@@ -45,6 +45,7 @@ export function buildSalesPlanRows(projects: ProjectWithBills[], financialYear: 
       projectName: project.name,
       clientName: form.clientName,
       projectCost: round2(money(form.amountOfWorkOrder || form.workOrderValue)),
+      excessAmount: round2(form.excessAmount ?? 0),
       uptoDateSale: round2(plan?.uptoDateSale ?? uptoDateSale),
       uptoDateSaleFromBills: round2(uptoDateSale),
       billed: billed.map(round2),
@@ -59,21 +60,22 @@ export const salesPlanService = {
     return buildSalesPlanRows(await salesPlanRepository.listProjects(financialYear), financialYear);
   },
 
-  /** The months' plan, the typed sale up to date, and the client and project cost (kept on the requisition form). */
+  /** The months' plan, the typed sale up to date, and the client, project cost and excess amount (kept on the requisition form). */
   async save(
     projectId: string,
     financialYear: number,
     amounts: number[],
-    details: { clientName?: string; projectCost?: number; uptoDateSale?: number | null } = {}
+    details: { clientName?: string; projectCost?: number; excessAmount?: number; uptoDateSale?: number | null } = {}
   ) {
     checkYear(financialYear);
     const project = await salesPlanRepository.findProject(projectId);
     if (!project) throw notFound("Project not found");
-    if (details.clientName !== undefined || details.projectCost !== undefined) {
+    if (details.clientName !== undefined || details.projectCost !== undefined || details.excessAmount !== undefined) {
       if (!project.requisitionForm) throw badRequest("This project has no requisition form to keep its client and cost");
       await salesPlanRepository.updateDetails(projectId, {
         clientName: details.clientName,
-        amountOfWorkOrder: details.projectCost === undefined ? undefined : round2(details.projectCost).toFixed(2)
+        amountOfWorkOrder: details.projectCost === undefined ? undefined : round2(details.projectCost).toFixed(2),
+        excessAmount: details.excessAmount === undefined ? undefined : round2(details.excessAmount)
       });
     }
     const uptoDateSale = details.uptoDateSale == null ? details.uptoDateSale : round2(details.uptoDateSale);

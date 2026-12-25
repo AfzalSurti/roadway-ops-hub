@@ -18,19 +18,29 @@ const yearOf = (date: Date) => (date.getMonth() >= 3 ? date.getFullYear() : date
 const sum = (values: number[]) => Math.round(values.reduce((s, v) => s + v, 0) * 100) / 100;
 const monthLabel = (year: number, i: number) => `${MONTHS[i]}-${twoDigits(i < 9 ? year : year + 1)}`;
 
-/** A row's totals as typed: Total for the year, and Due = cost - sale up to date - this year's total. */
-function totalsOf(cost: number, upto: number, planned: number[]) {
+/**
+ * A row's totals as typed: Total Project Cost = initial cost + excess, Total for the year, and
+ * Due = total project cost - sale up to date - this year's total. A negative Due means EOT (extension of time).
+ */
+function totalsOf(cost: number, excess: number, upto: number, planned: number[]) {
   const total = sum(planned);
-  return { total, due: Math.round((cost - upto - total) * 100) / 100 };
+  const totalCost = Math.round((cost + excess) * 100) / 100;
+  return { totalCost, total, due: Math.round((totalCost - upto - total) * 100) / 100 };
 }
 
 /** The sale up to date as typed: blank goes back to the bills. */
 const uptoFromText = (row: SalesPlanRow, text: string) => (text.trim() === "" ? row.uptoDateSaleFromBills : Number(text) || 0);
 
-/** What to send for a typed cost and sale up to date: only what changed. Blank sale up to date = the bills again. */
-function changedFigures(row: SalesPlanRow, costText: string | undefined, uptoText: string | undefined) {
-  const out: { projectCost?: number; uptoDateSale?: number | null } = {};
+/** What to send for a typed cost, excess and sale up to date: only what changed. Blank sale up to date = the bills again. */
+function changedFigures(
+  row: SalesPlanRow,
+  costText: string | undefined,
+  excessText: string | undefined,
+  uptoText: string | undefined
+) {
+  const out: { projectCost?: number; excessAmount?: number; uptoDateSale?: number | null } = {};
   if (costText !== undefined && (Number(costText) || 0) !== row.projectCost) out.projectCost = Number(costText) || 0;
+  if (excessText !== undefined && (Number(excessText) || 0) !== row.excessAmount) out.excessAmount = Number(excessText) || 0;
   if (uptoText !== undefined) {
     const typedBefore = row.uptoDateSale !== row.uptoDateSaleFromBills;
     if (uptoText.trim() === "") {
@@ -56,8 +66,8 @@ export default function AccountsFinancialPlanning() {
   const [year, setYear] = useState(() => yearOf(new Date()));
   /** Months being typed, by project; saved with Save Plan. */
   const [drafts, setDrafts] = useState<Record<string, string[]>>({});
-  /** Project cost and sale up to date being typed, by project; saved with Save Plan. */
-  const [figures, setFigures] = useState<Record<string, { cost?: string; upto?: string }>>({});
+  /** Initial project cost, excess amount and sale up to date being typed, by project; saved with Save Plan. */
+  const [figures, setFigures] = useState<Record<string, { cost?: string; excess?: string; upto?: string }>>({});
   const [openId, setOpenId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
 
@@ -76,12 +86,17 @@ export default function AccountsFinancialPlanning() {
     const text = figures[row.projectId]?.cost;
     return text === undefined ? row.projectCost : Number(text) || 0;
   };
+  const excessOf = (row: SalesPlanRow) => {
+    const text = figures[row.projectId]?.excess;
+    return text === undefined ? row.excessAmount : Number(text) || 0;
+  };
   const uptoOf = (row: SalesPlanRow) => {
     const text = figures[row.projectId]?.upto;
     return text === undefined ? row.uptoDateSale : uptoFromText(row, text);
   };
-  const figuresOf = (row: SalesPlanRow) => changedFigures(row, figures[row.projectId]?.cost, figures[row.projectId]?.upto);
-  const setFigure = (row: SalesPlanRow, key: "cost" | "upto", value: string) =>
+  const figuresOf = (row: SalesPlanRow) =>
+    changedFigures(row, figures[row.projectId]?.cost, figures[row.projectId]?.excess, figures[row.projectId]?.upto);
+  const setFigure = (row: SalesPlanRow, key: "cost" | "excess" | "upto", value: string) =>
     setFigures((prev) => ({ ...prev, [row.projectId]: { ...prev[row.projectId], [key]: value } }));
   const filters = useProjectFilters(
     rows,
@@ -130,16 +145,19 @@ export default function AccountsFinancialPlanning() {
   const label = `${year}-${twoDigits(year + 1)}`;
   const grand = shown.reduce(
     (acc, row) => {
-      const { total, due } = totalsOf(costOf(row), uptoOf(row), plannedOf(row));
+      const { totalCost, total, due } = totalsOf(costOf(row), excessOf(row), uptoOf(row), plannedOf(row));
       return {
         cost: acc.cost + costOf(row),
+        excess: acc.excess + excessOf(row),
+        totalCost: acc.totalCost + totalCost,
         upto: acc.upto + uptoOf(row),
         months: acc.months.map((v, i) => v + plannedOf(row)[i]),
         total: acc.total + total,
-        due: acc.due + due
+        // A negative Due is EOT: it counts as 0 in the total.
+        due: acc.due + Math.max(due, 0)
       };
     },
-    { cost: 0, upto: 0, months: Array<number>(12).fill(0), total: 0, due: 0 }
+    { cost: 0, excess: 0, totalCost: 0, upto: 0, months: Array<number>(12).fill(0), total: 0, due: 0 }
   );
 
   return (
@@ -149,8 +167,14 @@ export default function AccountsFinancialPlanning() {
           <CalendarRange className="h-6 w-6" /> Financial Planning
         </h1>
         <p className="page-subtitle">
-          Sales plan for a year. Type the project cost, the sale up to date and each month's plan — Due works out as you type.
+          Sales plan for a year. Type the initial project cost, any excess amount, the sale up to date and each month's plan — Due
+          works out as you type.
         </p>
+      </div>
+
+      <div className="mb-6 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm">
+        <span className="font-semibold text-destructive">Negative Due = EOT (Extension of Time).</span> Add the Excess Amount for
+        that project — Total Project Cost = Initial Project Cost + Excess Amount. A negative Due counts as 0 in the TOTAL.
       </div>
 
       <div className="glass-panel p-4 mb-6 flex flex-wrap items-end gap-3">
@@ -217,13 +241,15 @@ export default function AccountsFinancialPlanning() {
             onMouseUp={() => (drag.current = null)}
             onMouseLeave={() => (drag.current = null)}
           >
-            <table className="w-full text-sm min-w-[2200px] border-separate border-spacing-0">
+            <table className="w-full text-sm min-w-[2500px] border-separate border-spacing-0">
               <thead className="sticky top-0 z-20">
                 <tr className="text-muted-foreground text-xs">
                   <th className={`${STICKY[0]} z-30 bg-card p-2 text-left font-medium`}>Sr. No.</th>
                   <th className={`${STICKY[1]} z-30 bg-card p-2 text-left font-medium`}>Project No.</th>
                   <th className={`${STICKY[2]} z-30 bg-card p-2 text-left font-medium border-r border-border/40`}>Client Name</th>
-                  <th className="bg-card p-2 text-right font-medium">Project Cost (Fees)</th>
+                  <th className="bg-card p-2 text-right font-medium">Initial Project Cost</th>
+                  <th className="bg-card p-2 text-right font-medium">Excess Amount</th>
+                  <th className="bg-card p-2 text-right font-medium">Total Project Cost</th>
                   <th className="bg-card p-2 text-right font-medium">Upto Date Sale (31.03.{twoDigits(year)})</th>
                   <th className="bg-card p-2 text-right font-medium">Due</th>
                   <th className="bg-card p-2 text-right font-medium">Total ({label})</th>
@@ -238,8 +264,9 @@ export default function AccountsFinancialPlanning() {
                 {shown.map((row, index) => {
                   const planned = plannedOf(row);
                   const cost = costOf(row);
+                  const excess = excessOf(row);
                   const upto = uptoOf(row);
-                  const { total, due } = totalsOf(cost, upto, planned);
+                  const { totalCost, total, due } = totalsOf(cost, excess, upto, planned);
                   return (
                     <tr
                       key={row.projectId}
@@ -286,6 +313,19 @@ export default function AccountsFinancialPlanning() {
                           type="number"
                           min="0"
                           step="any"
+                          aria-label={`Excess amount, ${row.projectNumber}`}
+                          className="w-32 px-2 py-1 rounded-lg bg-secondary/50 border border-border/50 text-right tabular-nums"
+                          value={figures[row.projectId]?.excess ?? String(row.excessAmount)}
+                          onChange={(e) => setFigure(row, "excess", e.target.value)}
+                        />
+                        <span className="block text-right text-xs text-muted-foreground">{formatRupees(excess)}</span>
+                      </td>
+                      <td className="border-t border-border/20 p-2 text-right tabular-nums font-medium">{formatRupees(totalCost)}</td>
+                      <td className="border-t border-border/20 p-1">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
                           aria-label={`Upto date sale, ${row.projectNumber}`}
                           title="Clear it to take the sale up to date from the bills again"
                           className="w-36 px-2 py-1 rounded-lg bg-secondary/50 border border-border/50 text-right tabular-nums"
@@ -299,6 +339,11 @@ export default function AccountsFinancialPlanning() {
                       </td>
                       <td className={`border-t border-border/20 p-2 text-right tabular-nums font-medium ${due < 0 ? "text-destructive" : ""}`}>
                         {formatRupees(due)}
+                        {due < 0 ? (
+                          <span className="block text-xs font-semibold" title="Extension of Time: add the Excess Amount">
+                            EOT
+                          </span>
+                        ) : null}
                       </td>
                       <td className="border-t border-border/20 p-2 text-right tabular-nums font-medium">{formatRupees(total)}</td>
                       {MONTHS.map((month, i) => (
@@ -325,6 +370,8 @@ export default function AccountsFinancialPlanning() {
                     TOTAL ({shown.length} projects)
                   </td>
                   <td className="bg-card border-t-2 border-border/50 p-2 text-right tabular-nums">{formatRupees(grand.cost)}</td>
+                  <td className="bg-card border-t-2 border-border/50 p-2 text-right tabular-nums">{formatRupees(grand.excess)}</td>
+                  <td className="bg-card border-t-2 border-border/50 p-2 text-right tabular-nums">{formatRupees(grand.totalCost)}</td>
                   <td className="bg-card border-t-2 border-border/50 p-2 text-right tabular-nums">{formatRupees(grand.upto)}</td>
                   <td className="bg-card border-t-2 border-border/50 p-2 text-right tabular-nums">{formatRupees(grand.due)}</td>
                   <td className="bg-card border-t-2 border-border/50 p-2 text-right tabular-nums">{formatRupees(grand.total)}</td>
@@ -345,6 +392,7 @@ export default function AccountsFinancialPlanning() {
           row={openRow}
           year={year}
           cost={costOf(openRow)}
+          excess={excessOf(openRow)}
           upto={uptoOf(openRow)}
           planned={plannedOf(openRow)}
           onClose={() => setOpenId(null)}
@@ -357,6 +405,7 @@ export default function AccountsFinancialPlanning() {
           row={editRow}
           year={year}
           cost={costOf(editRow)}
+          excess={excessOf(editRow)}
           upto={uptoOf(editRow)}
           planned={plannedOf(editRow)}
           onClose={() => setEditId(null)}
@@ -372,6 +421,7 @@ function ProjectDetails({
   row,
   year,
   cost,
+  excess,
   upto,
   planned,
   onClose,
@@ -380,6 +430,7 @@ function ProjectDetails({
   row: SalesPlanRow;
   year: number;
   cost: number;
+  excess: number;
   upto: number;
   planned: number[];
   onClose: () => void;
@@ -389,15 +440,17 @@ function ProjectDetails({
     queryKey: ["billing-entries", row.projectId],
     queryFn: () => api.getProjectBillingEntries(row.projectId)
   });
-  const { total, due } = totalsOf(cost, upto, planned);
+  const { totalCost, total, due } = totalsOf(cost, excess, upto, planned);
   const billedTotal = sum(row.billed);
   const figures: Array<[string, number, boolean?]> = [
-    ["Project Cost (Fees)", cost],
+    ["Initial Project Cost", cost],
+    ["Excess Amount", excess],
+    ["Total Project Cost", totalCost],
     [`Upto Date Sale (31.03.${twoDigits(year)})`, upto],
     [`Plan ${year}-${twoDigits(year + 1)}`, total],
     [`Billed ${year}-${twoDigits(year + 1)}`, billedTotal],
-    ["Due", due, due < 0],
-    ["Balance after billing", Math.round((cost - upto - billedTotal) * 100) / 100]
+    [due < 0 ? "Due (EOT)" : "Due", due, due < 0],
+    ["Balance after billing", Math.round((totalCost - upto - billedTotal) * 100) / 100]
   ];
 
   return (
@@ -516,6 +569,7 @@ function EditPlanDialog({
   row,
   year,
   cost,
+  excess,
   upto,
   planned,
   onClose,
@@ -524,6 +578,7 @@ function EditPlanDialog({
   row: SalesPlanRow;
   year: number;
   cost: number;
+  excess: number;
   upto: number;
   planned: number[];
   onClose: () => void;
@@ -531,19 +586,21 @@ function EditPlanDialog({
 }) {
   const [clientName, setClientName] = useState(row.clientName);
   const [projectCost, setProjectCost] = useState(cost ? String(cost) : "");
+  const [excessText, setExcessText] = useState(String(excess));
   const [uptoText, setUptoText] = useState(upto ? String(upto) : "");
   const [months, setMonths] = useState(() => planned.map((v) => (v ? String(v) : "")));
   const amounts = months.map((v) => Number(v) || 0);
-  const { due } = totalsOf(Number(projectCost) || 0, uptoFromText(row, uptoText), amounts);
+  const { totalCost, due } = totalsOf(Number(projectCost) || 0, Number(excessText) || 0, uptoFromText(row, uptoText), amounts);
+  const label = `${year}-${twoDigits(year + 1)}`;
 
   const save = useMutation({
     mutationFn: () =>
-      api.saveSalesPlan(
-        row.projectId,
-        year,
-        amounts,
-        { clientName: clientName.trim(), projectCost: Number(projectCost) || 0, ...changedFigures(row, undefined, uptoText) }
-      ),
+      api.saveSalesPlan(row.projectId, year, amounts, {
+        clientName: clientName.trim(),
+        projectCost: Number(projectCost) || 0,
+        excessAmount: Number(excessText) || 0,
+        ...changedFigures(row, undefined, undefined, uptoText)
+      }),
     onSuccess: async () => {
       await onSaved();
       toast.success(`${row.projectNumber} saved`);
@@ -559,7 +616,7 @@ function EditPlanDialog({
         <DialogHeader>
           <DialogTitle>Edit {row.projectNumber}</DialogTitle>
           <DialogDescription>
-            Client, project cost and sale up to date (without GST), and the plan for {year}-{twoDigits(year + 1)}.
+            Client, initial project cost, excess amount and sale up to date (without GST), and the plan for {label}.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -575,7 +632,7 @@ function EditPlanDialog({
               <input className={inputClass} value={clientName} onChange={(e) => setClientName(e.target.value)} />
             </label>
             <label className="text-sm font-medium space-y-1">
-              <span className="block">Project Cost (Fees)</span>
+              <span className="block">Initial Project Cost</span>
               <input
                 type="number"
                 min="0"
@@ -585,6 +642,21 @@ function EditPlanDialog({
                 onChange={(e) => setProjectCost(e.target.value)}
               />
             </label>
+            <label className="text-sm font-medium space-y-1">
+              <span className="block">Excess Amount</span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                className={`${inputClass} text-right tabular-nums`}
+                value={excessText}
+                onChange={(e) => setExcessText(e.target.value)}
+              />
+            </label>
+            <div className="text-sm font-medium space-y-1">
+              <span className="block">Total Project Cost</span>
+              <p className="px-3 py-2 text-right tabular-nums">{formatRupees(totalCost)}</p>
+            </div>
             <label className="text-sm font-medium space-y-1">
               <span className="block">Upto Date Sale (31.03.{twoDigits(year)})</span>
               <input
@@ -600,7 +672,7 @@ function EditPlanDialog({
               </span>
             </label>
             <div className="text-sm font-medium space-y-1">
-              <span className="block">Due</span>
+              <span className="block">{due < 0 ? "Due (EOT — add the Excess Amount)" : "Due"}</span>
               <p className={`px-3 py-2 text-right tabular-nums ${due < 0 ? "text-destructive" : ""}`}>{formatRupees(due)}</p>
             </div>
           </div>

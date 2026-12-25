@@ -25,7 +25,7 @@ it("takes the sale up to date and each month's billing from the bills' passed am
         id: "p1",
         projectNumber: "GSAE2501R",
         name: "MoRTH Adilabad Road",
-        requisitionForm: { clientName: "MoRTH Adilabad", amountOfWorkOrder: "8,25,00,000", workOrderValue: "" },
+        requisitionForm: { clientName: "MoRTH Adilabad", amountOfWorkOrder: "8,25,00,000", workOrderValue: "", excessAmount: 0 },
         billingEntries: [
           bill("2025-11-25", 350, 300),
           bill("2027-03-31", 183, 183),
@@ -48,6 +48,7 @@ it("takes the sale up to date and each month's billing from the bills' passed am
     projectName: "MoRTH Adilabad Road",
     clientName: "MoRTH Adilabad",
     projectCost: 82500000,
+    excessAmount: 0,
     uptoDateSale: 483,
     uptoDateSaleFromBills: 483,
     billed: [10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5],
@@ -68,6 +69,7 @@ it("works out the year's total and what is due as the months are typed, and save
     projectName: "MoRTH Adilabad Road",
     clientName: "MoRTH Adilabad",
     projectCost: 825,
+    excessAmount: 0,
     uptoDateSale: 483,
     uptoDateSaleFromBills: 483,
     billed: [10, ...Array(11).fill(0)],
@@ -100,6 +102,7 @@ const planRow = {
   projectName: "MoRTH Adilabad Road",
   clientName: "",
   projectCost: 825,
+  excessAmount: 0,
   uptoDateSale: 483,
   uptoDateSaleFromBills: 483,
   billed: [10, ...Array(11).fill(0)],
@@ -123,13 +126,14 @@ it("edits a project's client, cost and months together from its Edit button", as
   fireEvent.click(await screen.findByRole("button", { name: "Edit GSAE2501R" }));
   const dialog = await screen.findByRole("dialog");
   fireEvent.change(within(dialog).getByLabelText("Client Name"), { target: { value: "  MoRTH Adilabad " } });
-  fireEvent.change(within(dialog).getByLabelText("Project Cost (Fees)"), { target: { value: "900" } });
-  fireEvent.change(within(dialog).getAllByRole("spinbutton")[3], { target: { value: "7" } });
+  fireEvent.change(within(dialog).getByLabelText("Initial Project Cost"), { target: { value: "900" } });
+  fireEvent.change(within(dialog).getAllByRole("spinbutton")[4], { target: { value: "7" } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() =>
     expect(save).toHaveBeenCalledWith("p1", expect.any(Number), [5, 7, ...Array(10).fill(0)], {
       clientName: "MoRTH Adilabad",
-      projectCost: 900
+      projectCost: 900,
+      excessAmount: 0
     })
   );
 });
@@ -195,4 +199,49 @@ it("types the project cost and sale up to date in the table, works out Due, and 
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
   expect(save).toHaveBeenCalledWith("p1", expect.any(Number), planRow.planned, { projectCost: 1000, uptoDateSale: 500 });
   expect(save).toHaveBeenCalledWith("p2", expect.any(Number), planRow.planned, { uptoDateSale: null });
+});
+
+it("adds the excess amount to the project cost, marks a negative Due as EOT, and counts it as 0 in the total", async () => {
+  vi.spyOn(api, "getSalesPlan").mockResolvedValue([
+    { ...planRow, projectId: "p1", projectNumber: "GSAE2501R" },
+    // Cost 400 - sale 483 - 5 planned = -88: EOT.
+    { ...planRow, projectId: "p2", projectNumber: "GSAE2502R", projectCost: 400 }
+  ]);
+  const save = vi.spyOn(api, "saveSalesPlan").mockResolvedValue({ amounts: [] });
+  save.mockClear();
+  renderPlan();
+  const other = (await screen.findByText("GSAE2502R")).closest("tr")!;
+  expect(within(other).getByText("-88")).toBeInTheDocument();
+  expect(within(other).getByText("EOT")).toBeInTheDocument();
+  expect(screen.getByText(/Negative Due = EOT/)).toBeInTheDocument();
+  // The TOTAL row's Due takes only p1's 337; p2's -88 counts as 0.
+  const footer = screen.getByText(/TOTAL \(2 projects\)/).closest("tr")!;
+  expect(within(footer).getByText("337")).toBeInTheDocument();
+
+  fireEvent.change(within(other).getByLabelText("Excess amount, GSAE2502R"), { target: { value: "88" } });
+  // Total Project Cost 400 + 88; Due 0, no longer EOT.
+  expect(within(other).getByText("488")).toBeInTheDocument();
+  expect(within(other).queryByText("EOT")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: /Save Plan \(1\)/ }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("p2", expect.any(Number), planRow.planned, { excessAmount: 88 }));
+});
+
+it("keeps the excess amount on the requisition form and sends it with the row", () => {
+  const [row] = buildSalesPlanRows(
+    [
+      {
+        id: "p1",
+        projectNumber: "GSAE2501R",
+        name: "Adilabad",
+        requisitionForm: { clientName: "", amountOfWorkOrder: "1000", workOrderValue: "", excessAmount: 250.456 },
+        billingEntries: [],
+        salesPlans: []
+      }
+    ] as any,
+    2027
+  );
+  expect(row.excessAmount).toBe(250.46);
+  expect(salesPlanSchema.safeParse({ amounts: Array(12).fill(0), excessAmount: 250 }).success).toBe(true);
+  expect(salesPlanSchema.safeParse({ amounts: Array(12).fill(0), excessAmount: -1 }).success).toBe(false);
 });

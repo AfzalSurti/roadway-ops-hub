@@ -9,7 +9,7 @@ export const salesPlanRepository = {
         id: true,
         projectNumber: true,
         name: true,
-        requisitionForm: { select: { clientName: true, amountOfWorkOrder: true, workOrderValue: true } },
+        requisitionForm: { select: { clientName: true, amountOfWorkOrder: true, workOrderValue: true, excessAmount: true } },
         billingEntries: { select: { date: true, basicAmountPassed: true } },
         salesPlans: { where: { financialYear }, select: { amounts: true, uptoDateSale: true } }
       },
@@ -21,7 +21,7 @@ export const salesPlanRepository = {
     return prisma.project.findUnique({ where: { id: projectId }, select: { id: true, requisitionForm: { select: { id: true } } } });
   },
 
-  updateDetails(projectId: string, data: { clientName?: string; amountOfWorkOrder?: string }) {
+  updateDetails(projectId: string, data: { clientName?: string; amountOfWorkOrder?: string; excessAmount?: number }) {
     return prisma.projectRequisitionForm.update({ where: { projectId }, data });
   },
 

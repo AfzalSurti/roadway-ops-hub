@@ -367,6 +367,8 @@ model ProjectRequisitionForm {
   amountOfWorkOrder     String
   gstAmount             String
   totalAmount           String    @default("")
+  /// Excess amount added to the work order later (Financial Planning); Total Project Cost = amountOfWorkOrder + this.
+  excessAmount          Float     @default(0)
   emdAmount             String
   pgSdAmount            String
   pgDate                DateTime?
