@@ -26,6 +26,10 @@ function formatDate(value: string | null) {
   return date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 }
 
+/** Sticky left columns: they stay in view while the figures slide. Widths are fixed so the offsets line up. */
+const STICKY = ["sticky left-0 w-32 min-w-32", "sticky left-32 w-72 min-w-72"];
+const HEADINGS = ["Bills Created", "Bills Passed", "Bills Remaining", "Total Claimed", "Total Amount", "Received", "Remaining Amount"];
+
 /** Per-project billing register summary — bills created/passed/remaining and totals, click to drill in. */
 export function ProjectBillingSummarySection({
   onSelectProject
@@ -92,52 +96,59 @@ export function ProjectBillingSummarySection({
           {shown.length === 0 ? (
             <p className="text-sm text-muted-foreground py-4 text-center">No projects match these filters.</p>
           ) : (
-          <div className="overflow-x-auto rounded-xl border border-border/40">
-            <table className="w-full text-sm min-w-[900px]">
-              <thead>
-                <tr className="bg-secondary/30 text-muted-foreground">
-                  <th className="p-3 text-left font-medium">Project No.</th>
-                  <th className="p-3 text-left font-medium">Project Name</th>
-                  <th className="p-3 text-right font-medium">Bills Created</th>
-                  <th className="p-3 text-right font-medium">Bills Passed</th>
-                  <th className="p-3 text-right font-medium">Bills Remaining</th>
-                  <th className="p-3 text-right font-medium">Total Claimed</th>
-                  <th className="p-3 text-right font-medium">Total Amount</th>
-                  <th className="p-3 text-right font-medium">Received</th>
-                  <th className="p-3 text-right font-medium">Remaining Amount</th>
+          // Its own height, so the header stays on top, Project No. and Name on the left and the Total at the bottom while it scrolls.
+          <div className="overflow-auto max-h-[calc(100vh-12rem)] rounded-xl border border-border/40">
+            <table className="w-full text-sm min-w-[1100px] border-separate border-spacing-0">
+              <thead className="sticky top-0 z-20">
+                <tr className="text-muted-foreground">
+                  <th className={`${STICKY[0]} z-30 bg-card border-b border-border/40 p-3 text-left font-medium`}>Project No.</th>
+                  <th className={`${STICKY[1]} z-30 bg-card border-b border-r border-border/40 p-3 text-left font-medium`}>
+                    Project Name
+                  </th>
+                  {HEADINGS.map((heading) => (
+                    <th key={heading} className="bg-card border-b border-border/40 p-3 text-right font-medium">
+                      {heading}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
                 {shown.map((row) => (
                   <tr
                     key={row.projectId}
-                    className="border-t border-border/20 hover:bg-secondary/20 cursor-pointer"
+                    className="hover:[&>td]:bg-secondary cursor-pointer"
                     onClick={() => (onSelectProject ? onSelectProject(row.projectId) : setOpenProject(row))}
                   >
-                    <td className="p-3 font-mono text-xs">{row.projectNumber || "—"}</td>
-                    <td className="p-3">{row.projectName}</td>
-                    <td className="p-3 text-right tabular-nums">{row.billsCount}</td>
-                    <td className="p-3 text-right tabular-nums text-emerald-600">{row.billsPassedCount}</td>
-                    <td className="p-3 text-right tabular-nums text-amber-600">{row.billsRemainingCount}</td>
-                    <td className="p-3 text-right tabular-nums">{money(row.basicAmountClaimed)}</td>
-                    <td className="p-3 text-right tabular-nums">{money(row.totalAmount)}</td>
-                    <td className="p-3 text-right tabular-nums">{money(row.chequeAmount)}</td>
-                    <td className="p-3 text-right tabular-nums">{money(row.remainingAmount)}</td>
+                    <td className={`${STICKY[0]} z-10 bg-card border-t border-border/20 p-3 font-mono text-xs`}>{row.projectNumber || "—"}</td>
+                    <td className={`${STICKY[1]} z-10 bg-card border-t border-r border-border/20 p-3`}>{row.projectName}</td>
+                    <td className="border-t border-border/20 p-3 text-right tabular-nums">{row.billsCount}</td>
+                    <td className="border-t border-border/20 p-3 text-right tabular-nums text-emerald-600">{row.billsPassedCount}</td>
+                    <td className="border-t border-border/20 p-3 text-right tabular-nums text-amber-600">{row.billsRemainingCount}</td>
+                    <td className="border-t border-border/20 p-3 text-right tabular-nums">{money(row.basicAmountClaimed)}</td>
+                    <td className="border-t border-border/20 p-3 text-right tabular-nums">{money(row.totalAmount)}</td>
+                    <td className="border-t border-border/20 p-3 text-right tabular-nums">{money(row.chequeAmount)}</td>
+                    <td className="border-t border-border/20 p-3 text-right tabular-nums">{money(row.remainingAmount)}</td>
                   </tr>
                 ))}
               </tbody>
-              <tfoot>
-                <tr className="border-t-2 border-border/50 bg-secondary/30 font-semibold">
-                  <td className="p-3" colSpan={2}>
+              <tfoot className="sticky bottom-0 z-20">
+                <tr className="font-semibold">
+                  <td className="sticky left-0 z-30 bg-card border-t-2 border-r border-border/50 p-3 whitespace-nowrap" colSpan={2}>
                     Total ({shown.length} projects)
                   </td>
-                  <td className="p-3 text-right tabular-nums">{grandTotal.billsCount}</td>
-                  <td className="p-3 text-right tabular-nums">{grandTotal.billsPassedCount}</td>
-                  <td className="p-3 text-right tabular-nums">{grandTotal.billsRemainingCount}</td>
-                  <td className="p-3 text-right tabular-nums">{money(grandTotal.basicAmountClaimed)}</td>
-                  <td className="p-3 text-right tabular-nums">{money(grandTotal.totalAmount)}</td>
-                  <td className="p-3 text-right tabular-nums">{money(grandTotal.chequeAmount)}</td>
-                  <td className="p-3 text-right tabular-nums">{money(grandTotal.remainingAmount)}</td>
+                  {[
+                    grandTotal.billsCount,
+                    grandTotal.billsPassedCount,
+                    grandTotal.billsRemainingCount,
+                    money(grandTotal.basicAmountClaimed),
+                    money(grandTotal.totalAmount),
+                    money(grandTotal.chequeAmount),
+                    money(grandTotal.remainingAmount)
+                  ].map((value, i) => (
+                    <td key={HEADINGS[i]} className="bg-card border-t-2 border-border/50 p-3 text-right tabular-nums">
+                      {value}
+                    </td>
+                  ))}
                 </tr>
               </tfoot>
             </table>
