@@ -55,6 +55,13 @@ import type {
   ProjectBillingEntry,
   ProjectBillingSummary,
   SalesPlanRow,
+  TravelBookingInput,
+  TravelCredentials,
+  TravelPerson,
+  TravelPersonInput,
+  TravelRequestDetail,
+  TravelRequestInput,
+  TravelRequestSummary,
   SubStaffAssignment,
   SubStaffOptions,
   SubStaffAssignmentStatus,
@@ -2351,5 +2358,74 @@ export const api = {
 
   createProjectFromContract(id: string) {
     return request<ContractActivityItem>(`/contract/${id}/create-project`, { method: "POST" });
+  },
+
+  changePassword(currentPassword: string, newPassword: string) {
+    return request<{ changed: boolean }>("/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword })
+    });
+  },
+
+  // ---- Travel Management ----
+
+  getTravelPeople() {
+    return request<TravelPerson[]>("/travel/people");
+  },
+
+  createTravelPerson(kind: "EMPLOYEE" | "COORDINATOR", payload: TravelPersonInput) {
+    return request<{ person: TravelPerson; credentials: TravelCredentials }>("/travel/people", {
+      method: "POST",
+      body: JSON.stringify({ kind, ...payload })
+    });
+  },
+
+  updateTravelPerson(id: string, payload: Partial<TravelPersonInput>) {
+    return request<TravelPerson>(`/travel/people/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+  },
+
+  setTravelPersonActive(id: string, active: boolean) {
+    return request<TravelPerson>(`/travel/people/${id}/active`, { method: "POST", body: JSON.stringify({ active }) });
+  },
+
+  resetTravelPersonPassword(id: string) {
+    return request<{ person: TravelPerson; credentials: TravelCredentials }>(`/travel/people/${id}/reset-password`, {
+      method: "POST"
+    });
+  },
+
+  getMyTravelEmployees() {
+    return request<TravelPerson[]>("/travel/my-employees");
+  },
+
+  getTravelRequests() {
+    return request<TravelRequestSummary[]>("/travel/requests");
+  },
+
+  getTravelRequest(id: string) {
+    return request<TravelRequestDetail>(`/travel/requests/${id}`);
+  },
+
+  createTravelRequest(payload: TravelRequestInput) {
+    return request<TravelRequestDetail>("/travel/requests", { method: "POST", body: JSON.stringify(payload) });
+  },
+
+  updateTravelRequest(id: string, payload: TravelRequestInput) {
+    return request<TravelRequestDetail>(`/travel/requests/${id}`, { method: "PUT", body: JSON.stringify(payload) });
+  },
+
+  actOnTravelRequest(id: string, action: "FORWARDED" | "APPROVED" | "REJECTED" | "CHANGES_REQUESTED" | "CANCELLED", remarks?: string) {
+    return request<TravelRequestDetail>(`/travel/requests/${id}/action`, {
+      method: "POST",
+      body: JSON.stringify({ action, remarks })
+    });
+  },
+
+  bookTravelRequest(id: string, payload: TravelBookingInput) {
+    return request<TravelRequestDetail>(`/travel/requests/${id}/booking`, { method: "PUT", body: JSON.stringify(payload) });
+  },
+
+  removeTravelTicket(id: string, travelAttachmentId: string) {
+    return request<TravelRequestDetail>(`/travel/requests/${id}/attachments/${travelAttachmentId}`, { method: "DELETE" });
   }
 };

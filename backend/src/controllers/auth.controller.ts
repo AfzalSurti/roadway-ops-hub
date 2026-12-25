@@ -14,5 +14,9 @@ export const authController = {
   async logout(req: Request, res: Response) {
     const result = await authService.logout(req.body.refreshToken);
     return sendSuccess(res, result);
+  },
+  async changePassword(req: Request, res: Response) {
+    const result = await authService.changePassword(req.user!.id, req.body.currentPassword, req.body.newPassword);
+    return sendSuccess(res, result);
   }
 };

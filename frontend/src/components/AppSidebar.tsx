@@ -21,6 +21,8 @@ import {
   Briefcase,
   CalendarRange,
   FileText,
+  Plane,
+  UserCog,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
@@ -42,6 +44,8 @@ const administrativeNav = [
   { to: "/administrative/project-management", icon: FolderKanban, label: "Project Management" },
   { to: "/administrative/letter-numbering", icon: Mail, label: "Letter Numbering" },
   { to: "/administrative/assets", icon: Package, label: "Asset Management" },
+  { to: "/administrative/travel", icon: Plane, label: "Travel Desk" },
+  { to: "/administrative/travel-people", icon: UserCog, label: "Employees & Coordinators" },
 ];
 
 const hodNav = [
@@ -50,6 +54,7 @@ const hodNav = [
   { to: "/hod/tender", icon: Gavel, label: "Tender Management" },
   { to: "/hod/account", icon: Landmark, label: "Accounts" },
   { to: "/hod/staff-planning", icon: Users, label: "Staff Planning" },
+  { to: "/hod/travel", icon: Plane, label: "Travel Approvals" },
 ];
 
 const tenderNav = [
@@ -78,6 +83,8 @@ const infraNav = [
   { to: "/infra/billing", icon: Receipt, label: "Billing" },
 ];
 
+const coordinatorNav = [{ to: "/coordinator/travel", icon: Plane, label: "Travel Requests" }];
+
 const employeeNav = [
   { to: "/app/dashboard", icon: LayoutDashboard, label: "Dashboard" },
   { to: "/app/tasks", icon: ListTodo, label: "My Tasks" },
@@ -85,6 +92,7 @@ const employeeNav = [
   { to: "/app/letter-numbering", icon: Mail, label: "Letter Numbering" },
   { to: "/app/calculate-hours", icon: Clock, label: "Calculate Hours" },
   { to: "/app/expenses", icon: Receipt, label: "Expenses" },
+  { to: "/app/travel", icon: Plane, label: "Travel Requests" },
   { to: "/app/profile", icon: UserCircle, label: "My Profile" },
 ];
 
@@ -105,7 +113,9 @@ export function AppSidebar() {
               ? infraNav
               : isAccounts
                 ? accountsNav
-                : employeeNav;
+                : user?.role === "COORDINATOR"
+                  ? coordinatorNav
+                  : employeeNav;
 
   const handleLogout = async () => {
     const confirmed = window.confirm("Are you sure you want to logout?");

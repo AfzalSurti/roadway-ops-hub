@@ -16,6 +16,8 @@ enum Role {
   OPERATIONS
   EMPLOYEE
   ACCOUNTS
+  /// Reviews travel requests of the employees assigned to them (Travel module).
+  COORDINATOR
 }
 
 enum DprReportStatus {
@@ -126,6 +128,158 @@ model User {
   leaveConversions           ConvertedLeave[]     @relation("ConvertedLeaveConverter")
   pastOvertimeAccessRequests PastOvertimeAccess[] @relation("PastOvertimeAccessEmployee")
   pastOvertimeAccessReviews  PastOvertimeAccess[] @relation("PastOvertimeAccessReviewer")
+  /// Login name made by the Travel Desk (e.g. afzal.surti); login works with this or the email.
+  username                   String?              @unique
+  /// Company employee ID.
+  employeeCode               String?              @unique
+  designation                String?
+  department                 String?
+  /// A deactivated person cannot log in.
+  isActive                   Boolean              @default(true)
+  /// Set when the Travel Desk makes or resets the password: the person must change it at the next login.
+  mustChangePassword         Boolean              @default(false)
+  /// The coordinator who reviews this employee's travel requests first.
+  travelCoordinatorId        String?
+  travelCoordinator          User?                @relation("TravelCoordinator", fields: [travelCoordinatorId], references: [id], onDelete: SetNull)
+  travelEmployees            User[]               @relation("TravelCoordinator")
+  travelRequests             TravelRequest[]      @relation("TravelRequestEmployee")
+  travelReviews              TravelRequest[]      @relation("TravelRequestCoordinator")
+  travelApprovals            TravelApproval[]
+  travelBookings             TravelBooking[]
+
+  @@index([travelCoordinatorId])
+}
+
+enum TravelRequestStatus {
+  DRAFT
+  PENDING_COORDINATOR
+  PENDING_ADMIN
+  PENDING_HOD
+  /// Approved by the HOD: waiting for the Travel Desk to book.
+  APPROVED
+  BOOKED
+  REJECTED
+  CHANGES_REQUESTED
+  CANCELLED
+}
+
+enum TravelJourneyTime {
+  MORNING
+  EVENING
+}
+
+enum TravelMode {
+  FLIGHT
+  TRAIN
+  BUS
+  CAB
+  HOTEL
+}
+
+enum TravelAction {
+  SUBMITTED
+  FORWARDED
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+  BOOKED
+  CANCELLED
+}
+
+/// Employee Travel Booking Request (Travel SOP, Annexure A).
+model TravelRequest {
+  id            String              @id @default(cuid())
+  /// TRV-2026-0001, given when first submitted.
+  requestNo     String?             @unique
+  employeeId    String
+  /// The coordinator it went to when submitted.
+  coordinatorId String?
+  status        TravelRequestStatus @default(DRAFT)
+  fromPlace     String
+  toPlace       String
+  journeyDate   DateTime
+  journeyTime   TravelJourneyTime
+  persons       Int
+  mode          TravelMode
+  bookingFor    String              @default("")
+  projectNumber String              @default("")
+  purpose       String
+  /// Urgent / last-minute travel (SOP: needs higher approval).
+  isUrgent      Boolean             @default(false)
+  submittedAt   DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  employee      User                @relation("TravelRequestEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  coordinator   User?               @relation("TravelRequestCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
+  passengers    TravelPassenger[]
+  approvals     TravelApproval[]
+  booking       TravelBooking?
+  attachments   TravelAttachment[]
+
+  @@index([employeeId])
+  @@index([coordinatorId])
+  @@index([status])
+}
+
+model TravelPassenger {
+  id              String        @id @default(cuid())
+  travelRequestId String
+  srNo            Int
+  name            String
+  department      String        @default("")
+  age             Int?
+  gender          String        @default("")
+  travelClass     String        @default("")
+  mobile          String        @default("")
+  travelRequest   TravelRequest @relation(fields: [travelRequestId], references: [id], onDelete: Cascade)
+
+  @@index([travelRequestId])
+}
+
+/// Every step of a request: who did what, when, with remarks. Kept when changes are requested and it is sent again.
+model TravelApproval {
+  id              String              @id @default(cuid())
+  travelRequestId String
+  actorId         String
+  actorRole       Role
+  action          TravelAction
+  fromStatus      TravelRequestStatus
+  toStatus        TravelRequestStatus
+  remarks         String?
+  createdAt       DateTime            @default(now())
+  travelRequest   TravelRequest       @relation(fields: [travelRequestId], references: [id], onDelete: Cascade)
+  actor           User                @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([travelRequestId, createdAt])
+}
+
+model TravelBooking {
+  id              String        @id @default(cuid())
+  travelRequestId String        @unique
+  bookingDate     DateTime
+  pnrNo           String        @default("")
+  amount          Float
+  ticketSentTo    String        @default("")
+  bookingNo       String        @default("")
+  bookedById      String
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  travelRequest   TravelRequest @relation(fields: [travelRequestId], references: [id], onDelete: Cascade)
+  bookedBy        User          @relation(fields: [bookedById], references: [id], onDelete: Restrict)
+}
+
+/// A ticket (PDF / image) uploaded by the Travel Desk; the file itself is an Attachment.
+model TravelAttachment {
+  id              String        @id @default(cuid())
+  travelRequestId String
+  attachmentId    String        @unique
+  fileName        String
+  mimeType        String
+  url             String
+  createdAt       DateTime      @default(now())
+  travelRequest   TravelRequest @relation(fields: [travelRequestId], references: [id], onDelete: Cascade)
+
+  @@index([travelRequestId])
 }
 
 model RefreshToken {

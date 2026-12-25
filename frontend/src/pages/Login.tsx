@@ -10,6 +10,7 @@ function getLandingPath(role: string) {
   if (role === "PMO") return "/administrative/dashboard";
   if (role === "HOD") return "/hod/dashboard";
   if (role === "INFRA") return "/infra/dashboard";
+  if (role === "COORDINATOR") return "/coordinator/travel";
   return "/app/dashboard";
 }
 
@@ -62,13 +63,14 @@ export default function Login() {
 
           <div className="space-y-4 mb-8">
             <div>
-              <label className="text-xs text-muted-foreground mb-1.5 block">Email</label>
+              <label className="text-xs text-muted-foreground mb-1.5 block">Email or username</label>
               <input
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 className="w-full px-4 py-2.5 rounded-xl bg-secondary/50 border border-border/50 text-foreground outline-none focus:border-primary/50"
-                placeholder="you@sankalp.com"
-                type="email"
+                placeholder="you@sankalp.com or first.last"
+                type="text"
+                autoComplete="username"
               />
             </div>
             <div>

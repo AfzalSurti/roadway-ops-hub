@@ -5,6 +5,9 @@ export const userRepository = {
   findByEmail(email: string) {
     return prisma.user.findUnique({ where: { email } });
   },
+  findByUsername(username: string) {
+    return prisma.user.findUnique({ where: { username } });
+  },
   findById(id: string) {
     return prisma.user.findUnique({ where: { id } });
   },

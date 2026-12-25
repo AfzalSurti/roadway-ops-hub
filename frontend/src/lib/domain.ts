@@ -1,4 +1,4 @@
-export type Role = "ADMIN" | "PMO" | "HOD" | "INFRA" | "TENDER" | "OPERATIONS" | "EMPLOYEE" | "ACCOUNTS";
+export type Role = "ADMIN" | "PMO" | "HOD" | "INFRA" | "TENDER" | "OPERATIONS" | "EMPLOYEE" | "ACCOUNTS" | "COORDINATOR";
 export type Priority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
 export type TaskStatus = "TODO" | "IN_PROGRESS" | "BLOCKED" | "DONE";
 export type ReportStatus = "SUBMITTED" | "APPROVED" | "CHANGES_REQUESTED" | "REJECTED";
@@ -25,6 +25,12 @@ export type ApiUser = {
   totalExperience?: string | null;
   dateOfJoining?: string | null;
   experienceInOrg?: string | null;
+  username?: string | null;
+  designation?: string | null;
+  department?: string | null;
+  employeeCode?: string | null;
+  /** Set when the Travel Desk made or reset the password: it must be changed before anything else. */
+  mustChangePassword?: boolean;
 };
 
 export type CreateEmployeeResponse = {
@@ -1573,4 +1579,137 @@ export type HoursEmployeeReportItem = HoursReportItem & {
 export type HoursAllEmployeesReportItem = {
   period: { id: string; startDate: string; endDate: string; status: CalculationPeriodStatus };
   employees: HoursEmployeeReportItem[];
+};
+
+// ---- Travel Management ----
+
+export type TravelRequestStatus =
+  | "DRAFT"
+  | "PENDING_COORDINATOR"
+  | "PENDING_ADMIN"
+  | "PENDING_HOD"
+  | "APPROVED"
+  | "BOOKED"
+  | "REJECTED"
+  | "CHANGES_REQUESTED"
+  | "CANCELLED";
+export type TravelMode = "FLIGHT" | "TRAIN" | "BUS" | "CAB" | "HOTEL";
+export type TravelJourneyTime = "MORNING" | "EVENING";
+export type TravelAction = "SUBMITTED" | "FORWARDED" | "APPROVED" | "REJECTED" | "CHANGES_REQUESTED" | "BOOKED" | "CANCELLED";
+
+/** An employee or coordinator, as the Travel Desk manages them. */
+export type TravelPerson = {
+  id: string;
+  name: string;
+  email: string;
+  username: string | null;
+  role: "EMPLOYEE" | "COORDINATOR";
+  employeeCode: string | null;
+  designation: string | null;
+  department: string | null;
+  contactNumber: string | null;
+  isActive: boolean;
+  mustChangePassword: boolean;
+  travelCoordinatorId: string | null;
+  travelCoordinator: { id: string; name: string } | null;
+  _count: { travelEmployees: number };
+  createdAt: string;
+};
+
+/** Shown once, right after the Travel Desk adds a person or resets their password. */
+export type TravelCredentials = { username: string; email: string; password: string };
+
+export type TravelPersonInput = {
+  name: string;
+  designation: string;
+  department: string;
+  employeeCode?: string | null;
+  contactNumber?: string | null;
+  email?: string | null;
+  coordinatorId?: string | null;
+};
+
+export type TravelPassenger = {
+  name: string;
+  department: string;
+  age: number | null;
+  gender: string;
+  travelClass: string;
+  mobile: string;
+};
+
+export type TravelRequestInput = {
+  fromPlace: string;
+  toPlace: string;
+  journeyDate: string;
+  journeyTime: TravelJourneyTime;
+  persons: number;
+  mode: TravelMode;
+  bookingFor: string;
+  projectNumber: string;
+  purpose: string;
+  isUrgent: boolean;
+  passengers: TravelPassenger[];
+  submit: boolean;
+};
+
+type TravelPersonRef = { id: string; name: string; designation: string | null };
+
+export type TravelRequestSummary = {
+  id: string;
+  requestNo: string | null;
+  status: TravelRequestStatus;
+  fromPlace: string;
+  toPlace: string;
+  journeyDate: string;
+  journeyTime: TravelJourneyTime;
+  persons: number;
+  mode: TravelMode;
+  projectNumber: string;
+  isUrgent: boolean;
+  submittedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  employee: { id: string; name: string; department: string | null; designation: string | null };
+  coordinator: { id: string; name: string } | null;
+  booking: { pnrNo: string; amount: number; bookingDate: string } | null;
+  _count: { passengers: number; attachments: number };
+};
+
+export type TravelRequestDetail = Omit<TravelRequestSummary, "employee" | "coordinator" | "booking" | "_count"> & {
+  employeeId: string;
+  coordinatorId: string | null;
+  bookingFor: string;
+  purpose: string;
+  employee: TravelPersonRef & { email: string; department: string | null; contactNumber: string | null; employeeCode: string | null };
+  coordinator: TravelPersonRef | null;
+  passengers: Array<TravelPassenger & { id: string; srNo: number }>;
+  approvals: Array<{
+    id: string;
+    actorRole: Role;
+    action: TravelAction;
+    fromStatus: TravelRequestStatus;
+    toStatus: TravelRequestStatus;
+    remarks: string | null;
+    createdAt: string;
+    actor: TravelPersonRef;
+  }>;
+  booking: {
+    bookingDate: string;
+    pnrNo: string;
+    amount: number;
+    ticketSentTo: string;
+    bookingNo: string;
+    bookedBy: TravelPersonRef;
+  } | null;
+  attachments: Array<{ id: string; attachmentId: string; fileName: string; mimeType: string; url: string; createdAt: string }>;
+};
+
+export type TravelBookingInput = {
+  bookingDate: string;
+  pnrNo: string;
+  amount: number;
+  ticketSentTo: string;
+  bookingNo: string;
+  attachmentIds: string[];
 };

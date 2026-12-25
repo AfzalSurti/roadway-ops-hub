@@ -59,6 +59,9 @@ import AccountsBillingLedger from "./pages/accounts/Billing";
 import AccountsRaBills from "./pages/accounts/RaBills";
 import AccountsFinancialPlanning from "./pages/accounts/FinancialPlanning";
 import AccountsStaffPlanning from "./pages/accounts/StaffPlanning";
+import TravelRequestsPage from "./components/travel/TravelRequestsPage";
+import TravelRequestDetailPage from "./components/travel/TravelRequestDetailPage";
+import TravelPeoplePage from "./components/travel/TravelPeoplePage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -87,6 +90,7 @@ function getLandingPath(role?: string | null) {
   if (role === "TENDER") return "/tender/dashboard";
   if (role === "OPERATIONS") return "/operations/dashboard";
   if (role === "ACCOUNTS") return "/accounts/dashboard";
+  if (role === "COORDINATOR") return "/coordinator/travel";
   return "/app/dashboard";
 }
 
@@ -139,6 +143,13 @@ function AccountsRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function CoordinatorRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role !== "COORDINATOR") return <Navigate to={getLandingPath(user.role)} replace />;
+  return <>{children}</>;
+}
+
 function EmployeeRoute({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
@@ -184,6 +195,9 @@ function AppRoutes() {
         <Route path="letter-numbering" element={<LetterNumbering />} />
         <Route path="assets" element={<AssetManagement />} />
         <Route path="assets/:id" element={<AssetDetail />} />
+        <Route path="travel" element={<TravelRequestsPage />} />
+        <Route path="travel/:id" element={<TravelRequestDetailPage />} />
+        <Route path="travel-people" element={<TravelPeoplePage />} />
       </Route>
 
       <Route path="/hod" element={<HodRoute><AppLayout /></HodRoute>}>
@@ -193,6 +207,8 @@ function AppRoutes() {
         <Route path="tender" element={<HodTender />} />
         <Route path="account" element={<HodAccount />} />
         <Route path="staff-planning" element={<HodStaffPlanning />} />
+        <Route path="travel" element={<TravelRequestsPage />} />
+        <Route path="travel/:id" element={<TravelRequestDetailPage />} />
         <Route path="letter" element={<TenderLetterPreview />} />
       </Route>
 
@@ -234,6 +250,13 @@ function AppRoutes() {
         <Route path="profile" element={<EmployeeProfile />} />
         <Route path="expenses" element={<EmployeeExpenses />} />
         <Route path="expenses/:id" element={<EmployeeExpenseDetail />} />
+        <Route path="travel" element={<TravelRequestsPage />} />
+        <Route path="travel/:id" element={<TravelRequestDetailPage />} />
+      </Route>
+
+      <Route path="/coordinator" element={<CoordinatorRoute><AppLayout /></CoordinatorRoute>}>
+        <Route path="travel" element={<TravelRequestsPage />} />
+        <Route path="travel/:id" element={<TravelRequestDetailPage />} />
       </Route>
 
       <Route path="*" element={<NotFound />} />

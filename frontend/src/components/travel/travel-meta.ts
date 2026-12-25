@@ -1,0 +1,94 @@
+import type { Role, TravelAction, TravelMode, TravelRequestStatus } from "@/lib/domain";
+
+export const STATUS_LABEL: Record<TravelRequestStatus, string> = {
+  DRAFT: "Draft",
+  PENDING_COORDINATOR: "Pending Coordinator",
+  PENDING_ADMIN: "Pending Travel Desk Approval",
+  PENDING_HOD: "Pending HOD Approval",
+  APPROVED: "Approved — To Book",
+  BOOKED: "Booked",
+  REJECTED: "Rejected",
+  CHANGES_REQUESTED: "Changes Requested",
+  CANCELLED: "Cancelled"
+};
+
+export const STATUS_CLASS: Record<TravelRequestStatus, string> = {
+  DRAFT: "bg-muted text-muted-foreground border-border",
+  PENDING_COORDINATOR: "bg-amber-500/15 text-amber-600 border-amber-500/30",
+  PENDING_ADMIN: "bg-amber-500/15 text-amber-600 border-amber-500/30",
+  PENDING_HOD: "bg-amber-500/15 text-amber-600 border-amber-500/30",
+  APPROVED: "bg-sky-500/15 text-sky-600 border-sky-500/30",
+  BOOKED: "bg-emerald-500/15 text-emerald-600 border-emerald-500/30",
+  REJECTED: "bg-destructive/15 text-destructive border-destructive/30",
+  CHANGES_REQUESTED: "bg-orange-500/15 text-orange-600 border-orange-500/30",
+  CANCELLED: "bg-muted text-muted-foreground border-border"
+};
+
+export const MODE_LABEL: Record<TravelMode, string> = { FLIGHT: "Flight", TRAIN: "Train", BUS: "Bus", CAB: "Cab", HOTEL: "Hotel" };
+
+export const ACTION_LABEL: Record<TravelAction, string> = {
+  SUBMITTED: "Submitted",
+  FORWARDED: "Forwarded to the Travel Desk",
+  APPROVED: "Approved",
+  REJECTED: "Rejected",
+  CHANGES_REQUESTED: "Changes requested",
+  BOOKED: "Ticket booked",
+  CANCELLED: "Cancelled"
+};
+
+export const ROLE_LABEL: Partial<Record<Role, string>> = {
+  EMPLOYEE: "Employee",
+  COORDINATOR: "Coordinator",
+  PMO: "Travel Desk",
+  HOD: "HOD"
+};
+
+/** Where each role's travel pages live. */
+export function travelBase(role?: Role | null) {
+  if (role === "PMO") return "/administrative/travel";
+  if (role === "HOD") return "/hod/travel";
+  if (role === "COORDINATOR") return "/coordinator/travel";
+  return "/app/travel";
+}
+
+/** Travel SOP rules shown on the request form. Change them here. */
+export const TRAVEL_RULES = {
+  /** 3.3: a flight is booked at least this many hours before travel; sooner needs urgent approval. */
+  flightMinHours: 48,
+  /** 3.4: Tatkal opens at 10:00 AM, so ask before then. */
+  tatkalCutoff: "10:00 AM"
+};
+
+/** The steps a request goes through, for the progress bar. */
+export const STEPS: Array<{ label: string; done: (s: TravelRequestStatus) => boolean }> = [
+  { label: "Submitted", done: (s) => s !== "DRAFT" },
+  { label: "Coordinator", done: (s) => ["PENDING_ADMIN", "PENDING_HOD", "APPROVED", "BOOKED"].includes(s) },
+  { label: "Travel Desk", done: (s) => ["PENDING_HOD", "APPROVED", "BOOKED"].includes(s) },
+  { label: "HOD", done: (s) => ["APPROVED", "BOOKED"].includes(s) },
+  { label: "Booked", done: (s) => s === "BOOKED" }
+];
+
+export function fmtDate(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+export function fmtDateTime(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+/** The message to give a person: where to log in and their first password. */
+export function credentialsText(name: string, c: { username: string; password: string }, site = window.location.origin) {
+  return [
+    `Sankalp login for ${name}`,
+    `Website: ${site}`,
+    `Username: ${c.username}`,
+    `Temporary password: ${c.password}`,
+    "You will be asked to set your own password when you first log in."
+  ].join("\n");
+}

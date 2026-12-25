@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { X } from "lucide-react";
+import { ChangePasswordGate } from "@/components/ChangePasswordGate";
 import { useState } from "react";
 
 function ProfileIncompletePrompt() {
@@ -45,8 +46,9 @@ function ProfileIncompletePrompt() {
 }
 
 export function AppLayout() {
-  const { isAdmin, isPmo, isHod } = useAuth();
-  const showProfileIncompletePrompt = !isAdmin && !isPmo && !isHod;
+  const { user, isAdmin, isPmo, isHod } = useAuth();
+  // The profile page is the employee one; a coordinator has none.
+  const showProfileIncompletePrompt = !isAdmin && !isPmo && !isHod && user?.role !== "COORDINATOR";
 
   return (
     <div className="flex min-h-screen w-full">
@@ -55,7 +57,7 @@ export function AppLayout() {
         <TopBar />
         {showProfileIncompletePrompt ? <ProfileIncompletePrompt /> : null}
         <main className="flex-1 p-6 overflow-auto">
-          <Outlet />
+          {user?.mustChangePassword ? <ChangePasswordGate /> : <Outlet />}
         </main>
       </div>
       <ChatAssistant />

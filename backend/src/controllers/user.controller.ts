@@ -8,6 +8,7 @@ function serializeUser(user: {
   yearOfPassing?: string | null;
   dateOfJoining?: Date | null; experienceInOrg?: string | null;
   currentCtc?: string | null; createdAt: Date; updatedAt: Date;
+  username?: string | null; designation?: string | null; department?: string | null; employeeCode?: string | null;
 }) {
   const formatExperience = (fromDate: Date | null | undefined) => {
     if (!fromDate) return null;
@@ -43,6 +44,10 @@ function serializeUser(user: {
     dateOfJoining: user.dateOfJoining ? user.dateOfJoining.toISOString() : null,
     experienceInOrg: experienceInOrganization,
     currentCtc: user.currentCtc ?? null,
+    username: user.username ?? null,
+    designation: user.designation ?? null,
+    department: user.department ?? null,
+    employeeCode: user.employeeCode ?? null,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt
   };

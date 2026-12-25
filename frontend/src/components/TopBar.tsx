@@ -7,9 +7,12 @@ import { useTheme } from "next-themes";
 import type { AppNotification, TaskItem } from "@/lib/domain";
 import { toast } from "sonner";
 import { BackButton } from "@/components/BackButton";
+import { useNavigate } from "react-router-dom";
+import { travelBase } from "@/components/travel/travel-meta";
 
 export function TopBar() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -42,6 +45,13 @@ export function TopBar() {
   };
 
   const openDetails = async (item: AppNotification) => {
+    // A travel notification opens the request itself.
+    if (item.entityType === "TravelRequest") {
+      setOpen(false);
+      if (!item.isRead) void markOneRead(item.id);
+      navigate(`${travelBase(user?.role)}/${item.entityId}`);
+      return;
+    }
     setOpen(false);
     setSelectedNotification(item);
     setComment("");

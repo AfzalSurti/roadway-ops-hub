@@ -2,13 +2,17 @@ import ms from "ms";
 import { env } from "../config/env.js";
 import { refreshTokenRepository } from "../repositories/refresh-token.repository.js";
 import { userRepository } from "../repositories/user.repository.js";
-import { comparePassword } from "../utils/password.js";
-import { badRequest, unauthorized } from "../utils/errors.js";
+import { comparePassword, hashPassword } from "../utils/password.js";
+import { badRequest, forbidden, unauthorized } from "../utils/errors.js";
 import { hashToken, signAccessToken, signRefreshToken, verifyRefreshToken } from "../utils/jwt.js";
 
 export const authService = {
-  async login(email: string, password: string) {
-    const user = await userRepository.findByEmail(email);
+  /** `login` is the email, or the username the Travel Desk gave (e.g. afzal.surti). */
+  async login(login: string, password: string) {
+    const name = login.trim();
+    const user = name.includes("@")
+      ? ((await userRepository.findByEmail(name)) ?? (await userRepository.findByEmail(name.toLowerCase())))
+      : await userRepository.findByUsername(name.toLowerCase());
     if (!user) {
       throw unauthorized("Invalid email or password");
     }
@@ -16,6 +20,9 @@ export const authService = {
     const validPassword = await comparePassword(password, user.passwordHash);
     if (!validPassword) {
       throw unauthorized("Invalid email or password");
+    }
+    if (!user.isActive) {
+      throw forbidden("This account is deactivated. Please contact the Travel Desk.");
     }
 
     const tokenPayload = {
@@ -41,9 +48,25 @@ export const authService = {
         id: user.id,
         name: user.name,
         email: user.email,
-        role: user.role
+        role: user.role,
+        username: user.username,
+        mustChangePassword: user.mustChangePassword
       }
     };
+  },
+
+  /** Change one's own password; clears the "change it at the next login" mark. */
+  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    const user = await userRepository.findById(userId);
+    if (!user) throw unauthorized();
+    if (!(await comparePassword(currentPassword, user.passwordHash))) {
+      throw badRequest("The current password is wrong");
+    }
+    if (currentPassword === newPassword) {
+      throw badRequest("Choose a new password that is different from the current one");
+    }
+    await userRepository.updateById(userId, { passwordHash: await hashPassword(newPassword), mustChangePassword: false });
+    return { changed: true };
   },
 
   async refresh(refreshToken: string) {
@@ -52,6 +75,9 @@ export const authService = {
 
     const storedToken = await refreshTokenRepository.findValidToken(tokenHash);
     if (!storedToken || storedToken.userId !== payload.sub) {
+      throw unauthorized("Refresh token is invalid or revoked");
+    }
+    if (!storedToken.user.isActive) {
       throw unauthorized("Refresh token is invalid or revoked");
     }
 
