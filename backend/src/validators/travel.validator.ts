@@ -79,6 +79,13 @@ export const travelActionSchema = z
     path: ["remarks"]
   });
 
+export const travelApprovalLinkSchema = z.object({ token: z.string().min(1).max(300) });
+
+/** The HOD's yes or no from the link. */
+export const travelApprovalLinkDecisionSchema = travelApprovalLinkSchema
+  .extend({ action: z.enum(["APPROVED", "REJECTED"]), remarks: text(1900).optional(), optionId: z.string().min(1).optional() })
+  .refine((v) => v.action !== "REJECTED" || (v.remarks ?? "").length > 0, { message: "Write the reason in the remarks", path: ["remarks"] });
+
 export const travelBookingSchema = z.object({
   bookingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date of booking"),
   pnrNo: text(60).default(""),

@@ -1,8 +1,12 @@
 import { Prisma, type Role, type TravelAction } from "@prisma/client";
+import { env } from "../config/env.js";
+import { logger } from "../config/logger.js";
 import { prisma } from "../prisma/client.js";
 import { badRequest, forbidden, notFound } from "../utils/errors.js";
+import { approvalLinkExpired, makeApprovalToken, readApprovalToken } from "../utils/travel-approval-link.js";
 import { nextTravelStatus } from "../utils/travel-workflow.js";
 import { auditService } from "./audit.service.js";
+import { emailService } from "./email.service.js";
 import { notificationService } from "./notification.service.js";
 
 type Actor = { id: string; role: Role };
@@ -76,6 +80,43 @@ async function nextRequestNo(tx: Prisma.TransactionClient, year: number) {
   });
   const n = last?.requestNo ? Number(last.requestNo.slice(prefix.length)) + 1 : 1;
   return `${prefix}${String(n).padStart(4, "0")}`;
+}
+
+/** One private link per HOD for the step that sent the request to them; opened without a login. */
+async function approvalLinks(approvals: Array<{ id: string; toStatus: string }>) {
+  const sent = approvals.filter((a) => a.toStatus === "PENDING_HOD").at(-1);
+  if (!sent) return [];
+  const hods = await prisma.user.findMany({ where: { role: "HOD", isActive: true }, select: { id: true, name: true, email: true } });
+  return hods.map((h) => ({ name: h.name, email: h.email, token: makeApprovalToken(sent.id, h.id, env.JWT_ACCESS_SECRET) }));
+}
+
+/** Emails each HOD their link. One that cannot be emailed is told to the Travel Desk, which can copy it from the request. */
+async function emailApprovalLinks(links: Awaited<ReturnType<typeof approvalLinks>>, site: string | undefined, deskId: string, requestId: string, no: string) {
+  for (const { name, email, token } of links) {
+    let sent = false;
+    try {
+      sent = Boolean(site) && (await emailService.sendTravelApprovalEmail({ to: email, name, requestNo: no, link: `${site}/travel-approval#${token}` }));
+    } catch (error) {
+      logger.warn({ err: error, requestId }, "Travel approval link email failed");
+    }
+    if (!sent) {
+      await notify([deskId], "", "Approval link not emailed", `The link for travel request ${no} could not be emailed to ${name}. Open the request, copy the link and send it.`, requestId);
+    }
+  }
+}
+
+/** The request a link was made for, while it still waits for that HOD's answer. */
+async function openApprovalLink(token: string) {
+  const invalid = () => badRequest("This link is not valid any more. The request was already answered, sent again, or the link is too old.");
+  const read = readApprovalToken(token, env.JWT_ACCESS_SECRET);
+  if (!read) throw invalid();
+  const [sent, hod] = await Promise.all([
+    prisma.travelApproval.findUnique({ where: { id: read.approvalId }, include: { actor: { select: { name: true } }, travelRequest: { include: DETAIL } } }),
+    prisma.user.findFirst({ where: { id: read.hodId, role: "HOD", isActive: true }, select: { id: true, name: true } })
+  ]);
+  if (!sent || !hod || sent.travelRequest.status !== "PENDING_HOD" || approvalLinkExpired(sent.createdAt)) throw invalid();
+  if (sent.travelRequest.approvals.filter((a) => a.toStatus === "PENDING_HOD").at(-1)?.id !== sent.id) throw invalid();
+  return { sent, hod, request: sent.travelRequest };
 }
 
 function checkPassengers(input: RequestInput) {
@@ -173,6 +214,7 @@ export const travelService = {
   async get(actor: Actor, id: string) {
     const request = await prisma.travelRequest.findFirst({ where: { AND: [{ id }, visibleTo(actor)] }, include: DETAIL });
     if (!request) throw notFound("Travel request not found");
+    if (actor.role === "PMO" && request.status === "PENDING_HOD") return { ...request, approvalLinks: await approvalLinks(request.approvals) };
     if (actor.role === "PMO" || actor.role === "HOD") return request;
     // The options, and a rejection the HOD sent back to the Travel Desk, stay between those two.
     return {
@@ -210,7 +252,7 @@ export const travelService = {
   },
 
   /** Forward, approve, reject, send back for changes or cancel — whatever this role may do at this step. */
-  async act(actor: Actor, id: string, { action, remarks, options, optionId }: ActionInput) {
+  async act(actor: Actor, id: string, { action, remarks, options, optionId }: ActionInput, site?: string) {
     const request = await this.get(actor, id);
     // A coordinator may do to their own request what an employee may.
     const role = actor.role === "COORDINATOR" && request.employeeId === actor.id ? "EMPLOYEE" : actor.role;
@@ -249,6 +291,12 @@ export const travelService = {
     } else if (to === "PENDING_HOD") {
       await notify([...(await usersWithRole("HOD"))], actor.id, "Travel request to approve", `Travel request ${no}: choose one of the ${options!.length} option(s) and approve.`, id);
       await notify([employeeId, coordinatorId], actor.id, "Travel request approved by the Travel Desk", `Travel request ${no} is now with the HOD.`, id);
+      const sent = await this.get(actor, id);
+      // Not waited for: a slow mail server must not hold up the Travel Desk.
+      void emailApprovalLinks(await approvalLinks(sent.approvals), site, actor.id, id, no).catch((error) =>
+        logger.error({ err: error, requestId: id }, "Could not send the travel approval links")
+      );
+      return sent;
     } else if (to === "APPROVED") {
       await notify([...(await usersWithRole("PMO"))], actor.id, "Travel request to book", `The HOD approved travel request ${no}${chosen ? ` with option ${chosen.srNo} (${chosen.title})` : ""}${remarks ? `: ${remarks}` : ""}. Book the ticket.`, id);
       await notify([employeeId, coordinatorId], actor.id, "Travel request approved by the HOD", `Travel request ${no} is approved; the Travel Desk will book it.`, id);
@@ -258,6 +306,37 @@ export const travelService = {
       await notify([employeeId, coordinatorId, ...desk], actor.id, `Travel request ${what}`, `Travel request ${no} was ${what}${remarks ? `: ${remarks}` : "."}`, id);
     }
     return this.get(actor, id);
+  },
+
+  /** What the HOD sees on the link: only this request, with no phone numbers or emails. */
+  async viewByLink(token: string) {
+    const { sent, hod, request } = await openApprovalLink(token);
+    return {
+      hodName: hod.name,
+      requestNo: request.requestNo,
+      employee: { name: request.employee.name, designation: request.employee.designation, department: request.employee.department },
+      fromPlace: request.fromPlace,
+      toPlace: request.toPlace,
+      journeyDate: request.journeyDate,
+      journeyTime: request.journeyTime,
+      persons: request.persons,
+      mode: request.mode,
+      bookingFor: request.bookingFor,
+      projectNumber: request.projectNumber,
+      purpose: request.purpose,
+      isUrgent: request.isUrgent,
+      passengers: request.passengers.map((p) => p.name),
+      options: request.options,
+      adminName: sent.actor.name,
+      adminRemarks: sent.remarks
+    };
+  },
+
+  /** The HOD's yes or no from the link: the same step as in the app, marked in the history as given by link. */
+  async decideByLink({ token, action, remarks, optionId }: { token: string; action: "APPROVED" | "REJECTED"; remarks?: string; optionId?: string }) {
+    const { hod, request } = await openApprovalLink(token);
+    const next = await this.act({ id: hod.id, role: "HOD" }, request.id, { action, remarks: `${remarks ?? ""} (by approval link)`.trim(), optionId });
+    return { requestNo: next.requestNo, action };
   },
 
   /** The Travel Desk books an approved request: booking details and tickets. Saving again updates them. */

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
-import { Check, Download, ExternalLink, FileDown, Loader2, Paperclip, Pencil, Trash2, Upload, X } from "lucide-react";
+import { Check, Copy, Download, ExternalLink, FileDown, Loader2, Paperclip, Pencil, Trash2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { PageWrapper } from "@/components/PageWrapper";
 import { Button } from "@/components/ui/button";
@@ -331,6 +331,8 @@ export default function TravelRequestDetailPage() {
             </section>
           ) : null}
 
+          {request.approvalLinks?.length ? <ApprovalLinks links={request.approvalLinks} requestNo={request.requestNo} /> : null}
+
           <section className="glass-panel p-4">
             <h2 className="font-semibold mb-3">Approval History</h2>
             {request.approvals.length === 0 ? (
@@ -366,6 +368,51 @@ export default function TravelRequestDetailPage() {
         />
       ) : null}
     </PageWrapper>
+  );
+}
+
+/** Each HOD's private link, for the Travel Desk to send. It is also emailed when the request goes to the HOD. */
+function ApprovalLinks({ links, requestNo }: { links: NonNullable<TravelRequestDetail["approvalLinks"]>; requestNo: string | null }) {
+  return (
+    <section className="glass-panel p-4 space-y-3">
+      <div>
+        <h2 className="font-semibold">HOD Approval Link</h2>
+        <p className="text-xs text-muted-foreground">
+          Opens only this request, with no login, for 7 days. Send it only to the HOD: whoever has it can answer in the HOD's name.
+        </p>
+      </div>
+      {links.map((link) => {
+        const url = `${window.location.origin}/travel-approval#${link.token}`;
+        const text = `Travel request ${requestNo ?? ""} needs your approval: ${url}`;
+        return (
+          <div key={link.token} className="space-y-2">
+            <p className="text-sm font-medium break-words">
+              {link.name} <span className="font-normal text-muted-foreground">· {link.email}</span>
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() =>
+                  navigator.clipboard.writeText(url).then(
+                    () => toast.success("Link copied"),
+                    () => toast.error("Could not copy the link")
+                  )
+                }
+              >
+                <Copy className="h-3.5 w-3.5" /> Copy link
+              </Button>
+              <Button size="sm" variant="outline" className="gap-1.5" asChild>
+                <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer">
+                  <ExternalLink className="h-3.5 w-3.5" /> Send on WhatsApp
+                </a>
+              </Button>
+            </div>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 

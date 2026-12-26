@@ -55,6 +55,7 @@ import type {
   ProjectBillingEntry,
   ProjectBillingSummary,
   SalesPlanRow,
+  TravelApprovalView,
   TravelBookingInput,
   TravelOptionInput,
   TravelCredentials,
@@ -2448,6 +2449,19 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ action, remarks, ...choice })
     });
+  },
+
+  /** The HOD's private link: no login is sent. */
+  getTravelApproval(token: string) {
+    return request<TravelApprovalView>("/travel/approval-link", { method: "POST", body: JSON.stringify({ token }) }, false);
+  },
+
+  decideTravelApproval(payload: { token: string; action: "APPROVED" | "REJECTED"; remarks?: string; optionId?: string }) {
+    return request<{ requestNo: string | null; action: "APPROVED" | "REJECTED" }>(
+      "/travel/approval-link/decision",
+      { method: "POST", body: JSON.stringify(payload) },
+      false
+    );
   },
 
   bookTravelRequest(id: string, payload: TravelBookingInput) {

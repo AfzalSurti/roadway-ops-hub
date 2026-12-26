@@ -6,6 +6,8 @@ import { validate } from "../middleware/validate.js";
 import { asyncHandler } from "../utils/async-handler.js";
 import {
   travelActionSchema,
+  travelApprovalLinkDecisionSchema,
+  travelApprovalLinkSchema,
   travelAssignCoordinatorSchema,
   travelBookingSchema,
   travelImportPeopleSchema,
@@ -21,6 +23,10 @@ import {
  * gives options, the HOD chooses one, the Travel Desk books.
  */
 export const travelRouter = Router();
+
+// The HOD's private link, opened without a login. The secret goes in the body so it is not written to the server logs.
+travelRouter.post("/approval-link", validate(travelApprovalLinkSchema), asyncHandler(travelController.viewApprovalLink));
+travelRouter.post("/approval-link/decision", validate(travelApprovalLinkDecisionSchema), asyncHandler(travelController.decideApprovalLink));
 
 travelRouter.use(requireAuth);
 

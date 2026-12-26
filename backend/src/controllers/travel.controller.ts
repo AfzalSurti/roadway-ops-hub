@@ -1,9 +1,17 @@
 import type { Request, Response } from "express";
+import { env } from "../config/env.js";
 import { travelPeopleService } from "../services/travel-people.service.js";
 import { travelService } from "../services/travel.service.js";
 import { sendSuccess } from "../utils/response.js";
 
 const actor = (req: Request) => ({ id: req.user!.id, role: req.user!.role });
+
+/** The website the Travel Desk is using, for the link in the HOD's email; an unknown one falls back to APP_URL. */
+function siteOf(req: Request) {
+  const origin = req.get("origin");
+  const known = origin && (env.CORS_ORIGIN.split(",").some((o) => o.trim() === origin) || origin.replace(/^https?:\/\//, "") === req.get("host"));
+  return known ? origin : env.APP_URL?.replace(/\/+$/, "");
+}
 
 export const travelController = {
   async listPeople(_req: Request, res: Response) {
@@ -47,7 +55,13 @@ export const travelController = {
     return sendSuccess(res, await travelService.update(actor(req), req.params.id, req.body));
   },
   async act(req: Request, res: Response) {
-    return sendSuccess(res, await travelService.act(actor(req), req.params.id, req.body));
+    return sendSuccess(res, await travelService.act(actor(req), req.params.id, req.body, siteOf(req)));
+  },
+  async viewApprovalLink(req: Request, res: Response) {
+    return sendSuccess(res, await travelService.viewByLink(req.body.token));
+  },
+  async decideApprovalLink(req: Request, res: Response) {
+    return sendSuccess(res, await travelService.decideByLink(req.body));
   },
   async book(req: Request, res: Response) {
     return sendSuccess(res, await travelService.book(actor(req), req.params.id, req.body));

@@ -5,7 +5,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import * as XLSX from "xlsx";
 import { nextTravelStatus, temporaryPassword, uniqueUsername, usernameBase } from "../../../backend/src/utils/travel-workflow";
-import { travelActionSchema, travelPersonSchema, travelRequestSchema } from "../../../backend/src/validators/travel.validator";
+import { approvalLinkExpired, makeApprovalToken, readApprovalToken } from "../../../backend/src/utils/travel-approval-link";
+import { travelActionSchema, travelApprovalLinkDecisionSchema, travelPersonSchema, travelRequestSchema } from "../../../backend/src/validators/travel.validator";
 import { api, authStorage } from "@/lib/api";
 import { AuthProvider } from "@/lib/auth";
 import { buildTravelAnnexurePdf } from "@/lib/travel-annexure-pdf";
@@ -14,6 +15,7 @@ import { TravelRequestForm } from "@/components/travel/TravelRequestForm";
 import TravelPeoplePage from "@/components/travel/TravelPeoplePage";
 import { parseTravelPeople } from "@/lib/travel-people-import";
 import { credentialsText, optionsToSend } from "@/components/travel/travel-meta";
+import TravelApprovalPage from "@/components/travel/TravelApprovalPage";
 import TravelRequestDetailPage from "@/components/travel/TravelRequestDetailPage";
 
 afterEach(() => {
@@ -254,6 +256,57 @@ it("lets the Travel Desk see the booking websites and send options, after the HO
   await waitFor(() =>
     expect(act).toHaveBeenCalledWith("t1", "APPROVED", undefined, { options: [{ mode: "TRAIN", title: "Rajdhani 12951", details: "", amount: 2450, link: "" }] })
   );
+});
+
+it("accepts only untouched approval links, for 7 days", () => {
+  const token = makeApprovalToken("a1", "h1", "secret");
+  expect(readApprovalToken(token, "secret")).toEqual({ approvalId: "a1", hodId: "h1" });
+  expect(readApprovalToken(token, "other")).toBeNull();
+  expect(readApprovalToken(token.replace("a1", "a2"), "secret")).toBeNull();
+  expect(readApprovalToken(token.replace("h1", "h2"), "secret")).toBeNull();
+  expect(readApprovalToken("a1.h1", "secret")).toBeNull();
+  const sent = new Date("2027-01-01T00:00:00Z");
+  expect(approvalLinkExpired(sent, new Date("2027-01-07T00:00:00Z"))).toBe(false);
+  expect(approvalLinkExpired(sent, new Date("2027-01-09T00:00:00Z"))).toBe(true);
+  expect(travelApprovalLinkDecisionSchema.safeParse({ token, action: "REJECTED" }).success).toBe(false);
+  expect(travelApprovalLinkDecisionSchema.safeParse({ token, action: "CANCELLED", remarks: "x" }).success).toBe(false);
+});
+
+const approvalView = {
+  ...detail, hodName: "Nirav Shah", employee: { name: "Afzal Surti", designation: "Engineer", department: "IE" },
+  passengers: ["Afzal Surti", "Meera Patel"], options, adminName: "Desk", adminRemarks: "Train is cheaper"
+};
+
+it("shows the HOD one request on the link without a login, and saves a yes with the option and remark", async () => {
+  vi.spyOn(api, "getTravelApproval").mockResolvedValue(approvalView);
+  const decide = vi.spyOn(api, "decideTravelApproval").mockResolvedValue({ requestNo: "TRV-2026-0001", action: "APPROVED" });
+  wrap(<TravelApprovalPage />, "/travel-approval#tok", "/travel-approval");
+
+  expect(await screen.findByText("Train is cheaper")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Yes/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /No/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole("radio", { name: /Rajdhani/ }));
+  fireEvent.change(screen.getByLabelText("Your remark"), { target: { value: "Fine" } });
+  fireEvent.click(screen.getByRole("button", { name: /Yes/ }));
+  expect(await screen.findByText("Approved")).toBeInTheDocument();
+  expect(decide).toHaveBeenCalledWith({ token: "tok", action: "APPROVED", remarks: "Fine", optionId: "o2" });
+});
+
+it("tells the HOD when the link no longer works", async () => {
+  vi.spyOn(api, "getTravelApproval").mockRejectedValue(new Error("This link is not valid any more."));
+  wrap(<TravelApprovalPage />, "/travel-approval#old", "/travel-approval");
+  expect(await screen.findByText("This link is not valid any more.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Yes/ })).not.toBeInTheDocument();
+});
+
+it("gives the Travel Desk the HOD's link to send", async () => {
+  authStorage.setSession({ accessToken: "a", refreshToken: "r".repeat(30), user: { id: "m1", name: "Desk", email: "d@x.in", role: "PMO" } });
+  vi.spyOn(api, "getTravelRequest").mockResolvedValue({
+    ...detail, status: "PENDING_HOD", booking: null, attachments: [], options, approvalLinks: [{ name: "Nirav Shah", email: "n@x.in", token: "a.h.sig" }]
+  });
+  wrap(<TravelRequestDetailPage />, "/administrative/travel/t1", "/administrative/travel/:id");
+  expect(await screen.findByRole("button", { name: "Copy link" })).toBeInTheDocument();
+  expect(decodeURIComponent(screen.getByRole("link", { name: /WhatsApp/ }).getAttribute("href")!)).toContain("/travel-approval#a.h.sig");
 });
 
 it("drops empty options, refuses half-written ones and completes links", () => {

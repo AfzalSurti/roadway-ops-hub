@@ -132,6 +132,39 @@ export const emailService = {
     return true;
   },
 
+  /** The HOD's private link to one travel request. False when no email is set up. */
+  async sendTravelApprovalEmail({ to, name, requestNo, link }: { to: string; name: string; requestNo: string; link: string }) {
+    const subject = `Travel request ${requestNo} needs your approval`;
+    const text = [
+      `Hello ${name},`,
+      "",
+      `Travel request ${requestNo} is waiting for your approval. Open this link to see it and answer:`,
+      link,
+      "",
+      "The link is only for you. Please do not forward it: anyone who has it can answer in your name.",
+      "",
+      "Sankalp Travel Desk"
+    ].join("\n");
+    const html = `<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #0f172a;">
+      <p>Hello ${escapeHtml(name)},</p>
+      <p>Travel request <strong>${escapeHtml(requestNo)}</strong> is waiting for your approval.</p>
+      <p><a href="${escapeHtml(link)}">See the request and answer</a></p>
+      <p>The link is only for you. Please do not forward it: anyone who has it can answer in your name.</p>
+      <p>Sankalp Travel Desk</p>
+    </div>`;
+
+    if (resend) {
+      try {
+        return await sendViaResend({ to, subject, html, text });
+      } catch (error) {
+        logger.warn({ err: error }, "Resend email send failed; falling back to SMTP");
+      }
+    }
+    if (!transporter || !env.GMAIL) return false;
+    await transporter.sendMail({ from: env.EMAIL_FROM ?? `RoadwayOps Hub <${env.GMAIL}>`, to, subject, html, text });
+    return true;
+  },
+
   async sendSimpleWelcomeEmail(to: string) {
     const html = "<p>Your account is created successfully.</p>";
     const subject = "Welcome Employee";

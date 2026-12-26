@@ -1782,6 +1782,20 @@ export type TravelRequestDetail = Omit<TravelRequestSummary, "employee" | "coord
   } | null;
   attachments: Array<{ id: string; attachmentId: string; fileName: string; mimeType: string; url: string; createdAt: string }>;
   options: TravelOption[];
+  /** For the Travel Desk while the request waits for the HOD: each HOD's private link. */
+  approvalLinks?: Array<{ name: string; email: string; token: string }>;
+};
+
+/** One request as the HOD sees it on the private link. */
+export type TravelApprovalView = Pick<
+  TravelRequestDetail,
+  "requestNo" | "fromPlace" | "toPlace" | "journeyDate" | "journeyTime" | "persons" | "mode" | "bookingFor" | "projectNumber" | "purpose" | "isUrgent" | "options"
+> & {
+  hodName: string;
+  employee: { name: string; designation: string | null; department: string | null };
+  passengers: string[];
+  adminName: string;
+  adminRemarks: string | null;
 };
 
 export type TravelBookingInput = {

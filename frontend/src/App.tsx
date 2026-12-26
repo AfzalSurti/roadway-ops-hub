@@ -61,6 +61,7 @@ import AccountsFinancialPlanning from "./pages/accounts/FinancialPlanning";
 import AccountsStaffPlanning from "./pages/accounts/StaffPlanning";
 import TravelRequestsPage from "./components/travel/TravelRequestsPage";
 import TravelRequestDetailPage from "./components/travel/TravelRequestDetailPage";
+import TravelApprovalPage from "./components/travel/TravelApprovalPage";
 import TravelPeoplePage from "./components/travel/TravelPeoplePage";
 import QuotationDashboard from "./pages/quotation/Dashboard";
 import HodQuotation from "./pages/hod/Quotation";
@@ -174,6 +175,8 @@ function AppRoutes() {
     <Routes>
       <Route path="/login" element={user ? <Navigate to={getLandingPath(user.role)} replace /> : <Login />} />
       <Route path="/" element={user ? <Navigate to={getLandingPath(user.role)} replace /> : <Index />} />
+      {/* The HOD's private link to one travel request; no login. */}
+      <Route path="/travel-approval" element={<TravelApprovalPage />} />
 
       {/* Admin Routes */}
       <Route path="/admin" element={<AdminRoute><AppLayout /></AdminRoute>}>
