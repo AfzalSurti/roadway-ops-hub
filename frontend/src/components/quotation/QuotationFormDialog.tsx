@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -10,9 +10,10 @@ import { Input } from "@/components/ui/input";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
+import { resolveAttachmentUrl } from "@/lib/attachments";
 import { CLIENT_OPTIONS, WORK_CATEGORY_OPTIONS, type QuotationDirection, type QuotationItem, type QuotationPayload, type QuotationStatus } from "@/lib/domain";
 import { QUOTATION_SAMPLES } from "@/lib/quotation-samples";
-import { DD_SCOPE, emptyQuotation, feesTotal, formatRs, gstOf, isDetailedDesign, QUOTATION_COMPANIES, statusLabel, subjectOf } from "@/lib/quotation";
+import { DD_SCOPE, DD_TERMS, emptyQuotation, feesTotal, formatRs, gstOf, isDetailedDesign, QUOTATION_COMPANIES, statusLabel, subjectOf } from "@/lib/quotation";
 
 function toForm(q: QuotationItem): QuotationPayload {
   const { id: _id, amount: _amount, workOrder: _workOrder, ...rest } = q;
@@ -41,6 +42,21 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
   });
   // Until a number is typed, the next one in our series is used. A vendor has their own number.
   const quotationNo = form.quotationNo || (ours && next?.number) || "";
+
+  // Our new quotation starts from the standard format of its service.
+  const usesStandard = ours && !readOnly;
+  const { data: formats } = useQuery({ queryKey: ["quotation-formats"], queryFn: () => api.getQuotationFormats(), enabled: usesStandard });
+  const format = formats?.find((f) => f.workCategory === form.workCategory);
+  const standard = useMemo(() => ({ scope: format?.scope ?? DD_SCOPE, terms: format?.terms ?? DD_TERMS }), [format]);
+  // What was last filled in by itself; null for a saved quotation, which is never changed by itself.
+  const [filled, setFilled] = useState(quotation ? null : { scope: form.scope, terms: form.terms });
+  useEffect(() => {
+    // A scope or terms changed by hand are kept; the button below replaces them.
+    if (!usesStandard || !filled || filled === standard || form.scope !== filled.scope || form.terms !== filled.terms) return;
+    setFilled(standard);
+    setForm((prev) => ({ ...prev, ...standard }));
+  }, [usesStandard, standard, filled, form.scope, form.terms]);
+  const hasStandard = JSON.stringify([form.scope, form.terms]) === JSON.stringify([standard.scope, standard.terms]);
 
   const [showAll, setShowAll] = useState(readOnly);
   const [tried, setTried] = useState(false);
@@ -117,7 +133,7 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
         <DialogHeader className="border-b border-border/40 px-5 py-4">
           <DialogTitle>{quotation ? quotation.quotationNo : ours ? "New Quotation to Client" : "Add Vendor Quotation"}</DialogTitle>
           <DialogDescription>
-            {ours ? "Our quotation. Fill the main details; the Detailed Design scope and terms are already in." : "A quotation a vendor gave us for a service we outsource."}
+            {ours ? "Our quotation. Fill the main details; the scope and terms come from the standard format of the service." : "A quotation a vendor gave us for a service we outsource."}
           </DialogDescription>
         </DialogHeader>
         {/* The div scrolls: browsers do not scroll a fieldset inside a flex box. */}
@@ -186,6 +202,25 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
               GST {form.gstPercent}% ₹ {formatRs(gst)} · <strong>Total ₹ {formatRs(amount + gst)}</strong>
               {form.fees.length > 1 ? <span className="text-muted-foreground"> · {form.fees.length} fees, change them in More details</span> : null}
             </p>
+            {usesStandard && formats ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                {format ? (
+                  <span>
+                    Standard format of {form.workCategory}:{" "}
+                    <a href={resolveAttachmentUrl(format.fileUrl) ?? undefined} target="_blank" rel="noreferrer" className="text-primary underline">{format.fileName}</a>
+                  </span>
+                ) : isDetailedDesign(form.workCategory) ? (
+                  <span>Standard format: built-in Detailed Design</span>
+                ) : (
+                  <span className="text-amber-500">No standard format for {form.workCategory} yet, so the Detailed Design one is used. Add it in Standard Formats.</span>
+                )}
+                {hasStandard ? (
+                  <span className="text-emerald-500">filled in</span>
+                ) : (
+                  <Button type="button" size="sm" variant="outline" onClick={() => set(standard)}>Use the standard scope and terms</Button>
+                )}
+              </div>
+            ) : null}
             <AttachmentField label={ours ? "Signed quotation" : "Vendor's quotation"} value={form.attachmentUrl} onChange={(attachmentUrl) => set({ attachmentUrl })} />
           </Section>
 

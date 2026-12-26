@@ -106,7 +106,7 @@ export const DD_TERMS: QuotationTerms = {
   ]
 };
 
-const EMPTY_TERMS: QuotationTerms = { validity: [], payment: [], timeFrame: [], inclusions: [], exclusions: [] };
+export const EMPTY_TERMS: QuotationTerms = { validity: [], payment: [], timeFrame: [], inclusions: [], exclusions: [] };
 
 /** Local calendar date as YYYY-MM-DD. */
 export function todayInput(date = new Date()) {

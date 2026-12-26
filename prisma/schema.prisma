@@ -1670,6 +1670,20 @@ model Quotation {
   @@index([tenderBidId])
 }
 
+/// The standard quotation of a service. A new quotation for that service starts from it.
+model QuotationFormat {
+  /// Service type: DD, IB, HE...
+  workCategory String   @id
+  /// The file it was read from (PDF, Word or Excel)
+  fileUrl      String
+  fileName     String
+  /// Same shape as in Quotation
+  scope        Json
+  terms        Json
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
 enum QuotationOrderType {
   LOI
   WORK_ORDER

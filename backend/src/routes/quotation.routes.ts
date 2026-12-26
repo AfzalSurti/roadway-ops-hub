@@ -4,7 +4,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requireRole } from "../middleware/rbac.js";
 import { validate } from "../middleware/validate.js";
 import { asyncHandler } from "../utils/async-handler.js";
-import { quotationSchema, quotationWorkOrderSchema } from "../validators/quotation.validator.js";
+import { quotationFormatSchema, quotationSchema, quotationWorkOrderSchema } from "../validators/quotation.validator.js";
 
 export const quotationRouter = Router();
 
@@ -16,6 +16,9 @@ const canEdit = requireRole("QUOTATION", "ADMIN");
 quotationRouter.get("/", canRead, asyncHandler(quotationController.list));
 quotationRouter.get("/tender-bids", canEdit, asyncHandler(quotationController.tenderBids));
 quotationRouter.get("/next-number", canEdit, asyncHandler(quotationController.nextNumber));
+quotationRouter.get("/formats", canRead, asyncHandler(quotationController.formats));
+quotationRouter.put("/formats/:workCategory", canEdit, validate(quotationFormatSchema), asyncHandler(quotationController.saveFormat));
+quotationRouter.delete("/formats/:workCategory", canEdit, asyncHandler(quotationController.removeFormat));
 quotationRouter.post("/", canEdit, validate(quotationSchema), asyncHandler(quotationController.create));
 quotationRouter.put("/:id", canEdit, validate(quotationSchema), asyncHandler(quotationController.update));
 quotationRouter.delete("/:id", canEdit, asyncHandler(quotationController.remove));

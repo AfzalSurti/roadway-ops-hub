@@ -131,8 +131,12 @@ export function ScopeEditor({ value, onChange }: { value: QuotationScopeSection[
   );
 }
 
-export function PaymentEditor({ value, amount, onChange }: { value: QuotationPaymentStage[]; amount: number; onChange: (value: QuotationPaymentStage[]) => void }) {
-  const gap = paymentGap(value, amount);
+/** @param amount left out for a standard format, which has no amount yet */
+export function PaymentEditor({ value, amount, onChange }: { value: QuotationPaymentStage[]; amount?: number; onChange: (value: QuotationPaymentStage[]) => void }) {
+  // Without an amount only the percentages can be checked.
+  const standard = amount === undefined;
+  const gap = paymentGap(value, amount ?? 100);
+  const canCheck = standard ? value.every((s) => s.unit === "PERCENT") : amount > 0;
   return (
     <div className="space-y-2">
       {value.map((stage, i) => (
@@ -154,7 +158,7 @@ export function PaymentEditor({ value, amount, onChange }: { value: QuotationPay
             placeholder="e.g. upon completion of Topography Survey"
             onChange={(e) => onChange(replaceAt(value, i, { ...stage, description: e.target.value }))}
           />
-          <span className="w-28 text-right text-sm tabular-nums">₹ {formatRs(stageAmount(stage, amount))}</span>
+          {!standard ? <span className="w-28 text-right text-sm tabular-nums">₹ {formatRs(stageAmount(stage, amount))}</span> : null}
           <RemoveButton label={`Remove stage ${i + 1}`} onClick={() => onChange(removeAt(value, i))} />
         </div>
       ))}
@@ -162,11 +166,11 @@ export function PaymentEditor({ value, amount, onChange }: { value: QuotationPay
         <Button type="button" size="sm" variant="outline" className="gap-1" onClick={() => onChange([...value, { description: "", unit: "PERCENT", value: 0 }])}>
           <Plus className="h-4 w-4" /> Add stage
         </Button>
-        {value.length > 0 && amount > 0 ? (
+        {value.length > 0 && canCheck ? (
           <p className={`text-sm font-medium ${gap === 0 ? "text-emerald-500" : "text-amber-500"}`}>
             {gap === 0
-              ? "Stages add up to the full amount"
-              : gap > 0
+              ? standard ? "Stages add up to 100%" : "Stages add up to the full amount"
+              : standard ? `Stages add up to ${formatRs(100 - gap)}%, not 100%` : gap > 0
                 ? `₹ ${formatRs(gap)} is not covered by any stage`
                 : `Stages are ₹ ${formatRs(-gap)} more than the amount`}
           </p>
@@ -194,7 +198,12 @@ export function TermsEditor({ value, validityLabel, onChange }: { value: Quotati
   );
 }
 
-export function AttachmentField({ label, value, onChange }: { label: string; value?: string | null; onChange: (url: string | null) => void }) {
+export function AttachmentField({ label, value, onChange, accept = ".pdf,.jpg,.jpeg,.png" }: {
+  label: string;
+  value?: string | null;
+  onChange: (url: string | null, file: File) => void;
+  accept?: string;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const url = resolveAttachmentUrl(value);
@@ -202,7 +211,7 @@ export function AttachmentField({ label, value, onChange }: { label: string; val
   const upload = async (file: File) => {
     setUploading(true);
     try {
-      onChange((await api.uploadFile(file)).url);
+      onChange((await api.uploadFile(file)).url, file);
       toast.success("File uploaded");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Upload failed");
@@ -219,7 +228,7 @@ export function AttachmentField({ label, value, onChange }: { label: string; val
           ref={inputRef}
           type="file"
           className="hidden"
-          accept=".pdf,.jpg,.jpeg,.png"
+          accept={accept}
           aria-label={label}
           onChange={(e) => {
             const file = e.target.files?.[0];

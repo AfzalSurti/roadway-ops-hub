@@ -85,6 +85,8 @@ import type {
   ProjectItem,
   ProjectRequisitionFormItem,
   QuotationDirection,
+  QuotationFormatItem,
+  QuotationFormatPayload,
   QuotationItem,
   QuotationPayload,
   QuotationTenderBid,
@@ -2478,6 +2480,18 @@ export const api = {
 
   getQuotationTenderBids() {
     return request<QuotationTenderBid[]>("/quotations/tender-bids");
+  },
+
+  getQuotationFormats() {
+    return request<QuotationFormatItem[]>("/quotations/formats");
+  },
+
+  saveQuotationFormat(workCategory: string, payload: QuotationFormatPayload) {
+    return request<QuotationFormatItem>(`/quotations/formats/${workCategory}`, { method: "PUT", body: JSON.stringify(payload) });
+  },
+
+  deleteQuotationFormat(workCategory: string) {
+    return request<{ deleted: boolean }>(`/quotations/formats/${workCategory}`, { method: "DELETE" });
   },
 
   getNextQuotationNumber(params: { direction: QuotationDirection; companyCode: string; workCategory: string; date: string }) {

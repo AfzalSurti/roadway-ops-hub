@@ -22,6 +22,15 @@ export const quotationController = {
     if (!direction || !workCategory || Number.isNaN(date.getTime())) throw badRequest("Choose the service type and date first");
     return sendSuccess(res, await quotationService.nextNumber(direction, String(req.query.companyCode ?? "G"), workCategory, date));
   },
+  async formats(_req: Request, res: Response) {
+    return sendSuccess(res, await quotationService.listFormats());
+  },
+  async saveFormat(req: Request, res: Response) {
+    return sendSuccess(res, await quotationService.saveFormat(req.params.workCategory, req.body));
+  },
+  async removeFormat(req: Request, res: Response) {
+    return sendSuccess(res, await quotationService.removeFormat(req.params.workCategory));
+  },
   async create(req: Request, res: Response) {
     return sendSuccess(res, await quotationService.create(req.body), 201);
   },

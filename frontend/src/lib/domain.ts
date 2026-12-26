@@ -1340,6 +1340,15 @@ export type QuotationItem = QuotationPayload & {
   workOrder?: QuotationWorkOrderItem | null;
 };
 
+/** The standard quotation of a service, read from the uploaded file. */
+export type QuotationFormatPayload = {
+  fileUrl: string;
+  fileName: string;
+  scope: QuotationScopeSection[];
+  terms: QuotationTerms;
+};
+export type QuotationFormatItem = QuotationFormatPayload & { workCategory: string; updatedAt: string };
+
 export type QuotationTenderBid = Pick<
   TenderBidItem,
   "id" | "srNo" | "nameOfWork" | "workCategory" | "client" | "state" | "projectLengthKm"

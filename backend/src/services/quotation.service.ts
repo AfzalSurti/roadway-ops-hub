@@ -5,7 +5,7 @@ import { quotationRepository, type QuotationRecord } from "../repositories/quota
 import { userRepository } from "../repositories/user.repository.js";
 import { badRequest, conflict, notFound } from "../utils/errors.js";
 import { nextNumber, numberSeries, QUOTATION_COMPANY_PREFIX } from "../utils/quotation.js";
-import type { QuotationInput, QuotationWorkOrderInput } from "../validators/quotation.validator.js";
+import type { QuotationFormatInput, QuotationInput, QuotationWorkOrderInput } from "../validators/quotation.validator.js";
 import { notificationService } from "./notification.service.js";
 
 const money = (value: number) => value.toFixed(2);
@@ -93,6 +93,21 @@ export const quotationService = {
 
   listTenderBids() {
     return quotationRepository.findTenderBids();
+  },
+
+  listFormats() {
+    return quotationRepository.findFormats();
+  },
+
+  /** One standard per service: a new one takes the place of the old. */
+  saveFormat(workCategory: string, input: QuotationFormatInput) {
+    if (!/^[A-Z]{2}$/.test(workCategory)) throw badRequest("Choose the service");
+    return quotationRepository.saveFormat(workCategory, input);
+  },
+
+  async removeFormat(workCategory: string) {
+    await quotationRepository.deleteFormat(workCategory);
+    return { deleted: true };
   },
 
   async getById(id: string) {

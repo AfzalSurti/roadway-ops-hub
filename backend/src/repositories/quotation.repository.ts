@@ -68,6 +68,15 @@ export const quotationRepository = {
   createProject(data: Prisma.ProjectCreateInput) {
     return prisma.project.create({ data });
   },
+  findFormats() {
+    return prisma.quotationFormat.findMany({ orderBy: { workCategory: "asc" } });
+  },
+  saveFormat(workCategory: string, data: Omit<Prisma.QuotationFormatCreateInput, "workCategory">) {
+    return prisma.quotationFormat.upsert({ where: { workCategory }, create: { workCategory, ...data }, update: data });
+  },
+  deleteFormat(workCategory: string) {
+    return prisma.quotationFormat.deleteMany({ where: { workCategory } });
+  },
   /** Only what a quotation takes from a tender's Add Bid form. */
   findTenderBids() {
     return prisma.tenderBid.findMany({

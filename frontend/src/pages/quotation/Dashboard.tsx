@@ -4,6 +4,7 @@ import { ClipboardList, Download, Eye, FileText, Loader2, Pencil, Plus, Search, 
 import { toast } from "sonner";
 import { PageWrapper } from "@/components/PageWrapper";
 import { QuotationFormDialog } from "@/components/quotation/QuotationFormDialog";
+import { StandardFormats } from "@/components/quotation/StandardFormats";
 import { WorkOrderDialog } from "@/components/quotation/WorkOrderDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,7 @@ type Open = { kind: "quotation" | "workOrder"; quotation: QuotationItem | null }
 export default function QuotationDashboard({ readOnly = false }: { readOnly?: boolean }) {
   const queryClient = useQueryClient();
   const [direction, setDirection] = useState<QuotationDirection>("OUTGOING");
+  const [showFormats, setShowFormats] = useState(false);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<QuotationStatus | "ALL">("ALL");
   const [open, setOpen] = useState<Open>(null);
@@ -83,9 +85,13 @@ export default function QuotationDashboard({ readOnly = false }: { readOnly?: bo
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Quotation</h1>
-          <p className="text-sm text-muted-foreground">{TABS.find((t) => t.value === direction)?.hint}</p>
+          <p className="text-sm text-muted-foreground">
+            {showFormats
+              ? "The standard quotation of each service. Choosing the service in New Quotation fills in its scope and terms."
+              : TABS.find((t) => t.value === direction)?.hint}
+          </p>
         </div>
-        {!readOnly ? (
+        {!readOnly && !showFormats ? (
           <Button className="gap-2" onClick={() => setOpen({ kind: "quotation", quotation: null })}>
             <Plus className="h-4 w-4" /> {ours ? "New Quotation" : "Add Vendor Quotation"}
           </Button>
@@ -96,9 +102,10 @@ export default function QuotationDashboard({ readOnly = false }: { readOnly?: bo
         {TABS.map((tab) => (
           <Button
             key={tab.value}
-            variant={direction === tab.value ? "default" : "outline"}
-            aria-pressed={direction === tab.value}
+            variant={!showFormats && direction === tab.value ? "default" : "outline"}
+            aria-pressed={!showFormats && direction === tab.value}
             onClick={() => {
+              setShowFormats(false);
               setDirection(tab.value);
               setStatus("ALL");
             }}
@@ -106,8 +113,10 @@ export default function QuotationDashboard({ readOnly = false }: { readOnly?: bo
             {tab.label}
           </Button>
         ))}
+        <Button variant={showFormats ? "default" : "outline"} aria-pressed={showFormats} onClick={() => setShowFormats(true)}>Standard Formats</Button>
       </div>
 
+      {showFormats ? <StandardFormats readOnly={readOnly} /> : <>
       <div className="glass-panel flex flex-wrap items-center gap-3 p-4">
         <div className="relative min-w-[220px] flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -226,6 +235,7 @@ export default function QuotationDashboard({ readOnly = false }: { readOnly?: bo
           ) : null}
         </table>
       </div>
+      </>}
 
       {open?.kind === "quotation" ? (
         <QuotationFormDialog direction={direction} quotation={open.quotation} readOnly={readOnly} onClose={() => setOpen(null)} />

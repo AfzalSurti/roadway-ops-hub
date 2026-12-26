@@ -58,5 +58,13 @@ export const quotationWorkOrderSchema = z.object({
   remarks: text(4000)
 });
 
+export const quotationFormatSchema = z.object({
+  fileUrl: text(1000).min(1, "Upload the standard file"),
+  fileName: text(300).min(1),
+  scope,
+  terms
+});
+
+export type QuotationFormatInput = z.infer<typeof quotationFormatSchema>;
 export type QuotationInput = z.infer<typeof quotationSchema>;
 export type QuotationWorkOrderInput = z.infer<typeof quotationWorkOrderSchema>;
