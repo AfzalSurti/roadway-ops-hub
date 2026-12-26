@@ -39,8 +39,8 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
       api.getNextQuotationNumber({ direction, companyCode: form.companyCode, workCategory: form.workCategory, date: form.quotationDate }),
     enabled: ours && !quotation && Boolean(form.quotationDate)
   });
-  // Until a number is typed, the next one in the series is used.
-  const quotationNo = form.quotationNo || next?.number || "";
+  // Until a number is typed, the next one in our series is used. A vendor has their own number.
+  const quotationNo = form.quotationNo || (ours && next?.number) || "";
 
   const [showAll, setShowAll] = useState(readOnly);
   const [tried, setTried] = useState(false);

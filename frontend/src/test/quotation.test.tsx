@@ -231,3 +231,14 @@ it("saves each sample of our quotations and vendor quotations, and prints its le
     if (process.env.SAMPLE_DIR) fs.writeFileSync(path.join(process.env.SAMPLE_DIR, `${payload.quotationNo}.pdf`), Buffer.from(letter.output("arraybuffer")));
   }
 }, 20000);
+
+it("never offers our own number for a vendor's quotation", async () => {
+  vi.spyOn(api, "getQuotations").mockResolvedValue([]);
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "New Quotation" }));
+  await screen.findByDisplayValue("GDR/P/DD/26-27/38");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Vendor Quotations" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Vendor Quotation" }));
+  expect(within(await screen.findByRole("dialog")).getByLabelText("Quotation No.")).toHaveValue("");
+});
