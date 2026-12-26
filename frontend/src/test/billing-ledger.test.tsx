@@ -110,3 +110,31 @@ it("lists only RA bills on the RA Bills page and lets only the latest be deleted
   expect(within(latest).getByRole("button", { name: /Delete/ })).toBeEnabled();
   expect(screen.getByRole("button", { name: /Make RA Bill/ })).toBeDisabled();
 });
+
+const columns = () => screen.getAllByRole("columnheader").map((th) => th.textContent);
+const openProject = (projectNumber: string) =>
+  vi.spyOn(api, "getProjectFinancial").mockResolvedValue({ project: { id: "p1", projectNumber, contractValue: 0 } } as any);
+
+it("puts the credit note columns last, after the delete button, and adds them up", async () => {
+  vi.spyOn(api, "getProjectBillingEntries").mockResolvedValue([
+    entry({ id: "b1", raBillNo: "RA-01", creditAmount: 100, creditGst: 18, creditTotal: 118 }),
+    entry({ id: "b2", raBillNo: "RA-02", creditAmount: 200, creditGst: 36, creditTotal: 236 })
+  ]);
+  show(<AccountsBillingLedger />);
+  const total = (await screen.findByText("TOTAL (2 bills)")).closest("tr")!;
+  expect(columns().slice(-5)).toEqual(["Status", "Delete", "Credit Amt", "GST on Credit", "Credit Total"]);
+  expect([...total.querySelectorAll("td")].slice(-3).map((td) => td.textContent)).toEqual(["300", "54", "354"]);
+  const cells = [...screen.getByText("RA-01").closest("tr")!.querySelectorAll("td")];
+  expect(cells.slice(-3).map((td) => td.textContent)).toEqual(["100", "18", "118"]);
+});
+
+it.each([["GSPM2401W", true], ["GSTP2307R", true], ["GSAE2501R", false]])("shows 1%% cess for %s: %s", async (projectNumber, shown) => {
+  openProject(projectNumber);
+  vi.spyOn(api, "getProjectBillingEntries").mockResolvedValue([entry({ totalAmount: 1180 })]);
+  show(<AccountsBillingLedger />);
+  await screen.findByRole("heading", { name: new RegExp(projectNumber) });
+  await screen.findByText("RA-01");
+  expect(columns().includes("1% Cess")).toBe(shown);
+  fireEvent.click(screen.getByRole("button", { name: "Add Bill" }));
+  expect(Boolean(within(await screen.findByRole("dialog")).queryByText(/Add 1% Cess/))).toBe(shown);
+});

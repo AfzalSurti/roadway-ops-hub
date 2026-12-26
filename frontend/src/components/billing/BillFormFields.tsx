@@ -266,11 +266,14 @@ const FIELD_GROUPS: Array<{
 export function BillFormFields({
   value,
   onChange,
-  readOnly = false
+  readOnly = false,
+  showCess = true
 }: {
   value: BillFormState;
   onChange: (patch: Partial<BillFormState>) => void;
   readOnly?: boolean;
+  /** False for a project that has no 1% cess: its tick and amount are left out. */
+  showCess?: boolean;
 }) {
   return (
     <div className="space-y-4">
@@ -278,7 +281,7 @@ export function BillFormFields({
         <div key={group.title}>
           <p className="text-xs font-medium text-muted-foreground mb-2">{group.title}</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {group.fields.map((field) =>
+            {group.fields.filter((field) => showCess || (field.key !== "addCess" && field.key !== "cess")).map((field) =>
               field.type === "checkbox" ? (
                 <label key={field.key} className="flex items-center gap-2 text-sm self-end py-2">
                   <input

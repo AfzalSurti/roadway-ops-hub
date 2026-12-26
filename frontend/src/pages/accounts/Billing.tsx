@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { PageWrapper } from "@/components/PageWrapper";
-import { ProjectBrowser, useOpenProject } from "@/components/ProjectBrowser";
+import { ProjectBrowser, projectCodeParts, useOpenProject } from "@/components/ProjectBrowser";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,15 +51,12 @@ type AmountKey =
   | "amountHold"
   | "gstReceived";
 
-/** The amount columns, in table order; each one is also added up in the TOTAL row. */
+/** The amount columns before Status, in table order; each one is also added up in the TOTAL row. */
 const AMOUNT_COLUMNS: Array<{ key: AmountKey; label: string }> = [
   { key: "basicAmountClaimed", label: "Basic Amt Claimed" },
   { key: "basicAmountPassed", label: "Basic Amt Passed" },
   { key: "gstAmount", label: "18% GST" },
   { key: "totalAmount", label: "Total Amount" },
-  { key: "creditAmount", label: "Credit Amt" },
-  { key: "creditGst", label: "GST on Credit" },
-  { key: "creditTotal", label: "Credit Total" },
   { key: "tds", label: "TDS" },
   { key: "cess", label: "1% Cess" },
   { key: "sdRetention", label: "SD / Retention" },
@@ -69,6 +66,16 @@ const AMOUNT_COLUMNS: Array<{ key: AmountKey; label: string }> = [
   { key: "amountHold", label: "Amt Hold" },
   { key: "gstReceived", label: "GST Received" }
 ];
+
+/** The credit note columns, last in the table, after the delete button. */
+const CREDIT_COLUMNS: Array<{ key: AmountKey; label: string }> = [
+  { key: "creditAmount", label: "Credit Amt" },
+  { key: "creditGst", label: "GST on Credit" },
+  { key: "creditTotal", label: "Credit Total" }
+];
+
+/** 1% cess is only for PMC and TPI projects. */
+const CESS_DEPARTMENTS = ["PM", "TP"];
 
 /** Header and TOTAL cells stay in view while the table scrolls, so they need a solid background. */
 const stickyHead = "sticky top-0 z-10 bg-muted";
@@ -156,10 +163,15 @@ export default function AccountsBillingLedger() {
   const totals = useMemo(
     () =>
       Object.fromEntries(
-        AMOUNT_COLUMNS.map(({ key }) => [key, Math.round(entries.reduce((s, e) => s + (e[key] || 0), 0) * 100) / 100])
+        [...AMOUNT_COLUMNS, ...CREDIT_COLUMNS].map(({ key }) => [key, Math.round(entries.reduce((s, e) => s + (e[key] || 0), 0) * 100) / 100])
       ) as Record<AmountKey, number>,
     [entries]
   );
+
+  // Another project keeps the column if one of its bills already has cess, so no deduction is hidden.
+  const showCess =
+    CESS_DEPARTMENTS.includes(projectCodeParts(projectDetail?.project.projectNumber).department) || entries.some((e) => e.cess > 0);
+  const amountColumns = AMOUNT_COLUMNS.filter(({ key }) => key !== "cess" || showCess);
 
   function openEdit(entry: ProjectBillingEntry) {
     setEditingBill(entry);
@@ -290,7 +302,7 @@ export default function AccountsBillingLedger() {
                     <th className={`${stickyHead} p-2.5 text-left font-medium`}>RA Bill No.</th>
                     <th className={`${stickyHead} p-2.5 text-left font-medium`}>Bill No.</th>
                     <th className={`${stickyHead} p-2.5 text-left font-medium`}>Month</th>
-                    {AMOUNT_COLUMNS.map((column) => (
+                    {amountColumns.map((column) => (
                       <th key={column.key} className={`${stickyHead} p-2.5 text-right font-medium`}>
                         {column.label}
                       </th>
@@ -299,6 +311,11 @@ export default function AccountsBillingLedger() {
                     <th className={`${stickyHead} p-2.5`}>
                       <span className="sr-only">Delete</span>
                     </th>
+                    {CREDIT_COLUMNS.map((column) => (
+                      <th key={column.key} className={`${stickyHead} p-2.5 text-right font-medium`}>
+                        {column.label}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
@@ -312,7 +329,7 @@ export default function AccountsBillingLedger() {
                       <td className="p-2.5 whitespace-nowrap">{entry.raBillNo || "—"}</td>
                       <td className="p-2.5">{entry.billNo || "—"}</td>
                       <td className="p-2.5">{entry.month || "—"}</td>
-                      {AMOUNT_COLUMNS.map((column) => (
+                      {amountColumns.map((column) => (
                         <td
                           key={column.key}
                           className={`p-2.5 text-right tabular-nums${column.key === "totalAmount" ? " font-medium" : ""}`}
@@ -341,6 +358,11 @@ export default function AccountsBillingLedger() {
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       </td>
+                      {CREDIT_COLUMNS.map((column) => (
+                        <td key={column.key} className="p-2.5 text-right tabular-nums">
+                          {money(entry[column.key])}
+                        </td>
+                      ))}
                     </tr>
                   ))}
                 </tbody>
@@ -349,12 +371,17 @@ export default function AccountsBillingLedger() {
                     <td className={`${stickyFoot} p-2.5 border-t-2 border-border/50 whitespace-nowrap`} colSpan={4}>
                       TOTAL ({entries.length} bills)
                     </td>
-                    {AMOUNT_COLUMNS.map((column) => (
+                    {amountColumns.map((column) => (
                       <td key={column.key} className={`${stickyFoot} p-2.5 border-t-2 border-border/50 text-right tabular-nums`}>
                         {money(totals[column.key])}
                       </td>
                     ))}
                     <td className={`${stickyFoot} p-2.5 border-t-2 border-border/50`} colSpan={2} />
+                    {CREDIT_COLUMNS.map((column) => (
+                      <td key={column.key} className={`${stickyFoot} p-2.5 border-t-2 border-border/50 text-right tabular-nums`}>
+                        {money(totals[column.key])}
+                      </td>
+                    ))}
                   </tr>
                 </tfoot>
               </table>
@@ -371,6 +398,7 @@ export default function AccountsBillingLedger() {
           </DialogHeader>
           <BillFormFields
             value={addForm}
+            showCess={showCess}
             onChange={(patch) => {
               const changedKey = Object.keys(patch)[0] as keyof BillFormState;
               setAddForm((prev) => applyAutoCalc({ ...prev, ...patch }, changedKey));
@@ -403,6 +431,7 @@ export default function AccountsBillingLedger() {
           </DialogHeader>
           <BillFormFields
             value={editForm}
+            showCess={showCess}
             onChange={(patch) => {
               const changedKey = Object.keys(patch)[0] as keyof BillFormState;
               setEditForm((prev) => applyAutoCalc({ ...prev, ...patch }, changedKey));
