@@ -59,7 +59,8 @@ export const financialRepository = {
         requisitionForm: { isNot: null }
       },
       include: {
-        requisitionForm: true
+        requisitionForm: true,
+        _count: { select: { billingEntries: true } }
       },
       orderBy: { name: "asc" }
     });

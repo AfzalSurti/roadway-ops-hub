@@ -31,6 +31,7 @@ const payload = {
   name: "Bhavnagar",
   projectNumber: "GSIR2504R",
   projectCost: 1000,
+  excessAmount: 50,
   clientName: "NHAI",
   workOrderNumber: "WO-1",
   workOrderDate: null,
@@ -51,7 +52,7 @@ it("saves the cost on the project and its requisition form, and renames the copi
   const [id, data, forms, old] = db.updateEverywhere.mock.calls[0];
   expect(id).toBe("p1");
   expect(data).toEqual({ name: "Bhavnagar", projectNumber: "GSIR2504R", woAmount: "1000.00", woGstAmount: "180.00", woTotalAmount: "1180.00" });
-  expect(forms.update).toMatchObject({ amountOfWorkOrder: "1000.00", workOrderValue: "1000.00", totalAmount: "1180.00", nameOfWork: "Bhavnagar" });
+  expect(forms.update).toMatchObject({ excessAmount: 50, amountOfWorkOrder: "1000.00", workOrderValue: "1000.00", totalAmount: "1180.00", nameOfWork: "Bhavnagar" });
   expect(old).toEqual({ name: "05 NHAI", number: "GSIR2504R" });
 });
 
@@ -80,7 +81,7 @@ it("keeps the parts of a new number, and refuses a name or number another projec
 });
 
 it("lists the projects, saves an edit, and deletes only after it is confirmed", async () => {
-  const project = { ...payload, id: "p1", excessAmount: 0, billsCount: 3 };
+  const project = { ...payload, id: "p1", billsCount: 3 };
   vi.spyOn(api, "getAccountsProjects").mockResolvedValue([project]);
   const update = vi.spyOn(api, "updateAccountsProject").mockResolvedValue({ id: "p1" });
   const remove = vi.spyOn(api, "deleteProject").mockResolvedValue({ deleted: true });
@@ -94,8 +95,11 @@ it("lists the projects, saves an edit, and deletes only after it is confirmed", 
   fireEvent.click(await screen.findByLabelText("Edit Bhavnagar"));
   fireEvent.change(screen.getByLabelText("Project Name"), { target: { value: "PIU Bhavnagar" } });
   fireEvent.change(screen.getByLabelText(/Project Cost/), { target: { value: "2500.5" } });
+  fireEvent.change(screen.getByLabelText(/Excess Amount/), { target: { value: "300" } });
   fireEvent.click(screen.getByText("Save Changes"));
-  await waitFor(() => expect(update).toHaveBeenCalledWith("p1", { ...payload, name: "PIU Bhavnagar", projectCost: 2500.5 }));
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith("p1", { ...payload, name: "PIU Bhavnagar", projectCost: 2500.5, excessAmount: 300 })
+  );
   await waitFor(() => expect(screen.queryByText("Save Changes")).toBeNull());
 
   fireEvent.click(screen.getByLabelText("Delete Bhavnagar"));
@@ -121,7 +125,7 @@ it("adds a project with its name, number and other details", async () => {
   fireEvent.change(screen.getByLabelText("State"), { target: { value: "Gujarat" } });
   fireEvent.submit(screen.getByLabelText("Project Name").closest("form")!);
   const sent = {
-    name: "New road", projectNumber: "GSAE2601R", projectCost: 0, clientName: "", workOrderNumber: "", workOrderDate: null,
+    name: "New road", projectNumber: "GSAE2601R", projectCost: 0, excessAmount: 0, clientName: "", workOrderNumber: "", workOrderDate: null,
     details: { ...details, state: "Gujarat" }
   };
   await waitFor(() => expect(add).toHaveBeenCalledWith(sent));

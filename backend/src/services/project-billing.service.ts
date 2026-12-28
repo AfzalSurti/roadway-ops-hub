@@ -305,6 +305,7 @@ export const projectBillingService = {
       nameOfWork: [project.name, ""].includes(payload.details.nameOfWork) ? name : payload.details.nameOfWork,
       clientName,
       workOrderNumber,
+      ...(payload.excessAmount === undefined ? {} : { excessAmount: round2(payload.excessAmount) }),
       ...((payload.workOrderDate ?? "") === dayOf(form?.workOrderDate) ? {} : { workOrderDate: parseDateField(payload.workOrderDate) })
     };
 

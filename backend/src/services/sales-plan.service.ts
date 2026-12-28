@@ -1,5 +1,6 @@
 import { salesPlanRepository } from "../repositories/sales-plan.repository.js";
 import { badRequest, notFound } from "../utils/errors.js";
+import { withoutEmptyCopies } from "../utils/project-copies.js";
 
 type ProjectWithBills = Awaited<ReturnType<typeof salesPlanRepository.listProjects>>[number];
 
@@ -25,7 +26,7 @@ function checkYear(financialYear: number) {
 export function buildSalesPlanRows(projects: ProjectWithBills[], financialYear: number) {
   const start = Date.UTC(financialYear, 3, 1);
   const end = Date.UTC(financialYear + 1, 3, 1);
-  return projects.map((project) => {
+  return withoutEmptyCopies(projects, (project) => project.billingEntries.length > 0).map((project) => {
     let uptoDateSale = 0;
     const billed = Array<number>(12).fill(0);
     for (const bill of project.billingEntries) {

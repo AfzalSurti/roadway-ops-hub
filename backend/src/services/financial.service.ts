@@ -1,6 +1,7 @@
 import { financialRepository } from "../repositories/financial.repository.js";
 import { badRequest, notFound } from "../utils/errors.js";
 import { PROFESSION_CATALOG_SEED } from "../utils/profession-catalog.js";
+import { withoutEmptyCopies } from "../utils/project-copies.js";
 
 type FinancialBillStatus = "PLANNING" | "PUT_UP" | "RECEIVED";
 
@@ -40,6 +41,14 @@ function parseMoney(value?: string | null) {
 function round2(value: number) {
   return Number(value.toFixed(2));
 }
+
+type EligibleProject = {
+  id: string;
+  name: string;
+  projectNumber: string;
+  requisitionForm: { id: string; amountOfWorkOrder: string; workOrderValue: string };
+  _count: { billingEntries: number };
+};
 
 type CarryForwardRaBill = {
   totalAmount: number;
@@ -172,8 +181,11 @@ export const financialService = {
   },
 
   async listEligibleProjects() {
-    const projects = await financialRepository.findEligibleProjects();
-    return projects.map((project: { id: string; name: string; projectNumber: string; requisitionForm: { id: string; amountOfWorkOrder: string; workOrderValue: string; gstAmount: string } }) => ({
+    const projects = withoutEmptyCopies(
+      (await financialRepository.findEligibleProjects()) as Array<EligibleProject>,
+      (project) => project._count.billingEntries > 0
+    );
+    return projects.map((project) => ({
       contractValue: round2(parseMoney(project.requisitionForm!.amountOfWorkOrder || project.requisitionForm!.workOrderValue)),
       taxAmount: round2(parseMoney(project.requisitionForm!.amountOfWorkOrder || project.requisitionForm!.workOrderValue) * 0.18),
       totalAmount: round2(

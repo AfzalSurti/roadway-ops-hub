@@ -246,7 +246,7 @@ export default function AccountsBillingLedger() {
               Edit Project
             </Button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-4 text-sm">
             <div className="rounded-xl border border-border/40 bg-secondary/20 p-3">
               <p className="text-xs text-muted-foreground mb-1">Work Order</p>
               <p className="font-medium">{projectDetail?.project.workOrderNumber || "-"}</p>
@@ -258,6 +258,14 @@ export default function AccountsBillingLedger() {
             <div className="rounded-xl border border-border/40 bg-secondary/20 p-3">
               <p className="text-xs text-muted-foreground mb-1">Project Cost</p>
               <p className="font-medium">{projectDetail ? money(projectDetail.project.contractValue) : "-"}</p>
+            </div>
+            <div className="rounded-xl border border-border/40 bg-secondary/20 p-3">
+              <p className="text-xs text-muted-foreground mb-1">Excess Amount</p>
+              <p className="font-medium">{activeProject ? money(activeProject.excessAmount) : "-"}</p>
+            </div>
+            <div className="rounded-xl border border-border/40 bg-secondary/20 p-3">
+              <p className="text-xs text-muted-foreground mb-1">Total Project Cost</p>
+              <p className="font-medium">{activeProject ? money(activeProject.projectCost + activeProject.excessAmount) : "-"}</p>
             </div>
           </div>
 

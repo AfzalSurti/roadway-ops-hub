@@ -60,6 +60,7 @@ export function ProjectEditDialog({ project, onClose }: { project: AccountsProje
     name: project?.name ?? "",
     projectNumber: project?.projectNumber ?? "",
     projectCost: project?.projectCost ? String(project.projectCost) : "",
+    excessAmount: project?.excessAmount ? String(project.excessAmount) : "",
     clientName: project?.clientName ?? "",
     workOrderNumber: project?.workOrderNumber ?? "",
     workOrderDate: project?.workOrderDate?.slice(0, 10) ?? "",
@@ -69,7 +70,12 @@ export function ProjectEditDialog({ project, onClose }: { project: AccountsProje
 
   const save = useMutation({
     mutationFn: () => {
-      const payload = { ...form, projectCost: Number(form.projectCost) || 0, workOrderDate: form.workOrderDate || null };
+      const payload = {
+        ...form,
+        projectCost: Number(form.projectCost) || 0,
+        excessAmount: Number(form.excessAmount) || 0,
+        workOrderDate: form.workOrderDate || null
+      };
       return project ? api.updateAccountsProject(project.id, payload) : api.addAccountsProject(payload);
     },
     onSuccess: () => {
@@ -142,9 +148,22 @@ export function ProjectEditDialog({ project, onClose }: { project: AccountsProje
               />
             </div>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="project-client">Client</Label>
-            <Input id="project-client" value={form.clientName} onChange={(e) => set({ clientName: e.target.value })} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="project-excess">Excess Amount (without GST)</Label>
+              <Input
+                id="project-excess"
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.excessAmount}
+                onChange={(e) => set({ excessAmount: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="project-client">Client</Label>
+              <Input id="project-client" value={form.clientName} onChange={(e) => set({ clientName: e.target.value })} />
+            </div>
           </div>
           <details className="rounded-xl border border-border/40 p-3">
             <summary className="cursor-pointer text-sm font-medium">All other details</summary>

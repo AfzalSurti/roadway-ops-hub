@@ -39,6 +39,7 @@ export const updateBillingProjectSchema = z.object({
   name: z.string().trim().min(2, "Enter the project name").max(500),
   projectNumber: z.string().trim().toUpperCase().min(1, "Enter the project number").max(100),
   projectCost: z.number().min(0).max(1e12),
+  excessAmount: z.number().min(0).max(1e12).optional(),
   clientName: z.string().trim().max(300),
   workOrderNumber: z.string().trim().max(200),
   workOrderDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date").nullable(),

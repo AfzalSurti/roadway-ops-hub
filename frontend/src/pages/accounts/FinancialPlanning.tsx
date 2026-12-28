@@ -116,7 +116,7 @@ export default function AccountsFinancialPlanning() {
       for (const row of changed) await api.saveSalesPlan(row.projectId, year, plannedOf(row), figuresOf(row));
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["sales-plan", year] });
+      await queryClient.invalidateQueries(); // Billing and Projects show the client, cost and excess amount too.
       setDrafts({});
       setFigures({});
       toast.success("Plan saved");
@@ -139,7 +139,7 @@ export default function AccountsFinancialPlanning() {
     };
     setDrafts(without);
     setFigures(without);
-    await queryClient.invalidateQueries({ queryKey: ["sales-plan", year] });
+    await queryClient.invalidateQueries();
   };
 
   const label = `${year}-${twoDigits(year + 1)}`;
