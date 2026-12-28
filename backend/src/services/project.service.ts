@@ -1,6 +1,8 @@
 import { projectRepository } from "../repositories/project.repository.js";
 import { getFinancialYearShort, resolveFinancialYearShort } from "../utils/financial-year.js";
 import { badRequest, conflict, notFound } from "../utils/errors.js";
+import { projectRequisitionFormRepository } from "../repositories/project-requisition-form.repository.js";
+import { costOnBoth, moneyOf } from "../utils/project-money.js";
 
 export const COMPANY_OPTIONS = [
   { label: "Geo Designs & Research Pvt. Ltd", code: "G" },
@@ -111,6 +113,25 @@ async function buildBaseCode(args: {
     financialYearShort,
     serialNumber,
     baseCode
+  };
+}
+
+/** A cost or excess amount changed in Admin, for the requisition form that Accounts and HOD read. */
+async function formMoney(
+  project: { id: string; woAmount: string; excessAmount: string },
+  payload: { woAmount?: string; woGstAmount?: string; excessAmount?: string }
+) {
+  const costChanged = payload.woAmount !== undefined && moneyOf(payload.woAmount) !== moneyOf(project.woAmount);
+  const excessChanged = payload.excessAmount !== undefined && moneyOf(payload.excessAmount) !== moneyOf(project.excessAmount);
+  if (!costChanged && !excessChanged) return {};
+  if (!(await projectRequisitionFormRepository.findByProjectId(project.id))) return {};
+  return {
+    requisitionForm: {
+      update: {
+        ...(costChanged ? costOnBoth(moneyOf(payload.woAmount), payload.woGstAmount).form : {}),
+        ...(excessChanged ? { excessAmount: moneyOf(payload.excessAmount) } : {})
+      }
+    }
   };
 }
 
@@ -227,7 +248,7 @@ export const projectService = {
       }
     }
 
-    return projectRepository.update(id, payload);
+    return projectRepository.update(id, { ...payload, ...(await formMoney(existing, payload)) });
   },
   async remove(id: string) {
     const existing = await projectRepository.findById(id);

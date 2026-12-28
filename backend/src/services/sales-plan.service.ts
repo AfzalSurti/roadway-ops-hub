@@ -1,6 +1,8 @@
 import { salesPlanRepository } from "../repositories/sales-plan.repository.js";
 import { badRequest, notFound } from "../utils/errors.js";
+import { claimExclGst } from "../utils/bill-calc.js";
 import { withoutEmptyCopies } from "../utils/project-copies.js";
+import { costOnBoth, excessOnProject } from "../utils/project-money.js";
 
 type ProjectWithBills = Awaited<ReturnType<typeof salesPlanRepository.listProjects>>[number];
 
@@ -21,7 +23,8 @@ function checkYear(financialYear: number) {
 /**
  * Financial Planning rows for the year starting 1 April `financialYear`. The sale up to date is worked out
  * from the bills unless one was typed in for the year. Each month's billing comes from the bills' passed amount
- * (without GST), by bill date. A bill the client has not passed yet counts as nothing until it is passed.
+ * (without GST), by bill date. A bill the client has not passed yet counts as nothing until it is passed; a paid
+ * bill whose passed amount was never entered counts with its claim.
  */
 export function buildSalesPlanRows(projects: ProjectWithBills[], financialYear: number) {
   const start = Date.UTC(financialYear, 3, 1);
@@ -30,7 +33,7 @@ export function buildSalesPlanRows(projects: ProjectWithBills[], financialYear: 
     let uptoDateSale = 0;
     const billed = Array<number>(12).fill(0);
     for (const bill of project.billingEntries) {
-      const amount = bill.basicAmountPassed;
+      const amount = bill.basicAmountPassed || (bill.chequeAmount > 0 ? claimExclGst(bill) : 0);
       const time = bill.date?.getTime();
       // A bill with no date is an old one, so it counts as already billed.
       if (time === undefined || time < start) uptoDateSale += amount;
@@ -73,11 +76,13 @@ export const salesPlanService = {
     if (!project) throw notFound("Project not found");
     if (details.clientName !== undefined || details.projectCost !== undefined || details.excessAmount !== undefined) {
       if (!project.requisitionForm) throw badRequest("This project has no requisition form to keep its client and cost");
-      await salesPlanRepository.updateDetails(projectId, {
-        clientName: details.clientName,
-        amountOfWorkOrder: details.projectCost === undefined ? undefined : round2(details.projectCost).toFixed(2),
-        excessAmount: details.excessAmount === undefined ? undefined : round2(details.excessAmount)
-      });
+      const cost = details.projectCost === undefined ? undefined : costOnBoth(round2(details.projectCost));
+      const excess = details.excessAmount === undefined ? undefined : round2(details.excessAmount);
+      await salesPlanRepository.updateDetails(
+        projectId,
+        { ...cost?.project, ...(excess === undefined ? {} : excessOnProject(excess)) },
+        { clientName: details.clientName, ...cost?.form, excessAmount: excess }
+      );
     }
     const uptoDateSale = details.uptoDateSale == null ? details.uptoDateSale : round2(details.uptoDateSale);
     return salesPlanRepository.save(projectId, financialYear, amounts.map(round2), uptoDateSale);

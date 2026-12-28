@@ -227,6 +227,22 @@ it("adds the excess amount to the project cost, marks a negative Due as EOT, and
   await waitFor(() => expect(save).toHaveBeenCalledWith("p2", expect.any(Number), planRow.planned, { excessAmount: 88 }));
 });
 
+it("counts a paid bill that has no passed amount with its claim, without GST", () => {
+  const old = { ...bill("2026-01-01", 0), gstAmount: 18, totalAmount: 118 };
+  const [row] = buildSalesPlanRows(
+    [
+      {
+        id: "p1", projectNumber: "1", name: "Road", salesPlans: [],
+        requisitionForm: { clientName: "", amountOfWorkOrder: "1000", workOrderValue: "", excessAmount: 0 },
+        billingEntries: [{ ...old, chequeAmount: 110 }, { ...old, chequeAmount: 0 }, { ...bill("2026-04-02", 40), chequeAmount: 40 }]
+      }
+    ] as any,
+    2026
+  );
+  expect(row.uptoDateSale).toBe(100);
+  expect(row.billed[0]).toBe(40);
+});
+
 it("shows a project entered twice only once: the copy with the bills", () => {
   const copy = (id: string, projectNumber: string, billingEntries: unknown[]) => ({
     id, projectNumber, name: id, billingEntries, salesPlans: [],

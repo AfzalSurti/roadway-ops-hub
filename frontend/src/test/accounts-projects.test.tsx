@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BrowserRouter, Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import { projectBillingService } from "../../../backend/src/services/project-billing.service";
+import { projectService } from "../../../backend/src/services/project.service";
 import { BackButton } from "@/components/BackButton";
 import { useOpenProject } from "@/components/ProjectBrowser";
 import AccountsProjects from "@/pages/accounts/Projects";
@@ -13,6 +14,7 @@ const db = vi.hoisted(() => ({
   findByNameCaseInsensitive: vi.fn(),
   findOtherWithNumber: vi.fn(),
   create: vi.fn(),
+  update: vi.fn(),
   updateEverywhere: vi.fn(),
   findByProjectId: vi.fn()
 }));
@@ -51,13 +53,24 @@ it("saves the cost on the project and its requisition form, and renames the copi
   await projectBillingService.updateProject("p1", { ...payload, details: { ...details, nameOfWork: "05 NHAI" } });
   const [id, data, forms, old] = db.updateEverywhere.mock.calls[0];
   expect(id).toBe("p1");
-  expect(data).toEqual({ name: "Bhavnagar", projectNumber: "GSIR2504R", woAmount: "1000.00", woGstAmount: "180.00", woTotalAmount: "1180.00" });
+  expect(data).toEqual({ name: "Bhavnagar", projectNumber: "GSIR2504R", woAmount: "1000.00", woGstAmount: "180.00", woTotalAmount: "1180.00",
+    excessAmount: "50.00", excessGstAmount: "9.00", excessTotalAmount: "59.00" });
   expect(forms.update).toMatchObject({ excessAmount: 50, amountOfWorkOrder: "1000.00", workOrderValue: "1000.00", totalAmount: "1180.00", nameOfWork: "Bhavnagar" });
   expect(old).toEqual({ name: "05 NHAI", number: "GSIR2504R" });
 });
 
+it("carries a cost and excess changed in Admin to the requisition form, and leaves the form alone otherwise", async () => {
+  db.findById.mockResolvedValue({ id: "p1", name: "Road", woAmount: "1000.00", excessAmount: "" });
+  await projectService.update("p1", { woAmount: "1,000", bgAmount: "5" });
+  expect(db.update.mock.calls[0][1]).not.toHaveProperty("requisitionForm");
+  await projectService.update("p1", { woAmount: "2000", excessAmount: "70" });
+  expect(db.update.mock.calls[1][1].requisitionForm.update).toEqual({
+    amountOfWorkOrder: "2000.00", gstAmount: "360.00", totalAmount: "2360.00", excessAmount: 70
+  });
+});
+
 it("leaves the amounts alone when the cost is not changed", async () => {
-  db.findByProjectId.mockResolvedValue({ ...form, amountOfWorkOrder: "1000", workOrderValue: "1180" });
+  db.findByProjectId.mockResolvedValue({ ...form, amountOfWorkOrder: "1000", workOrderValue: "1180", excessAmount: 50 });
   await projectBillingService.updateProject("p1", { ...payload, details: { ...details, nameOfWork: "Long text" } });
   const [, data, forms] = db.updateEverywhere.mock.calls[0];
   expect(data).toEqual({ name: "Bhavnagar", projectNumber: "GSIR2504R" });

@@ -1,6 +1,7 @@
 import { projectRequisitionFormRepository } from "../repositories/project-requisition-form.repository.js";
 import { projectRepository } from "../repositories/project.repository.js";
 import { notFound } from "../utils/errors.js";
+import { costOnBoth, moneyOf } from "../utils/project-money.js";
 
 export const projectRequisitionFormService = {
   list() {
@@ -56,7 +57,7 @@ export const projectRequisitionFormService = {
       throw notFound("Project not found");
     }
 
-    return projectRequisitionFormRepository.upsert(projectId, {
+    const saved = await projectRequisitionFormRepository.upsert(projectId, {
       projectId,
       costCentreDepartment: payload.costCentreDepartment ?? "",
       hodDirectorName: payload.hodDirectorName ?? "",
@@ -95,5 +96,10 @@ export const projectRequisitionFormService = {
       approvedProjectNumber: payload.approvedProjectNumber ?? "",
       approvedBy: payload.approvedBy ?? ""
     });
+    const cost = moneyOf(payload.amountOfWorkOrder);
+    if (cost && cost !== moneyOf(project.woAmount)) {
+      await projectRepository.update(projectId, costOnBoth(cost, payload.gstAmount).project);
+    }
+    return saved;
   }
 };

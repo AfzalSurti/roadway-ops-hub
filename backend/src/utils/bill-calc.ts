@@ -34,3 +34,8 @@ export function gstOn(basic: number, mode: "CGST_SGST" | "IGST") {
 export function tdsOn(basic: number, percent: number) {
   return round2((basic * percent) / 100);
 }
+
+/** A bill's claim without GST; older bills carry only the passed or the total amount. */
+export function claimExclGst(bill: { basicAmountClaimed: number; basicAmountPassed: number; gstAmount: number; totalAmount: number }) {
+  return bill.basicAmountClaimed || bill.basicAmountPassed || bill.totalAmount - bill.gstAmount;
+}

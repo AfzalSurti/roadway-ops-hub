@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../prisma/client.js";
 
 export const salesPlanRepository = {
@@ -10,7 +11,9 @@ export const salesPlanRepository = {
         projectNumber: true,
         name: true,
         requisitionForm: { select: { clientName: true, amountOfWorkOrder: true, workOrderValue: true, excessAmount: true } },
-        billingEntries: { select: { date: true, basicAmountPassed: true } },
+        billingEntries: {
+          select: { date: true, basicAmountClaimed: true, basicAmountPassed: true, gstAmount: true, totalAmount: true, chequeAmount: true }
+        },
         salesPlans: { where: { financialYear }, select: { amounts: true, uptoDateSale: true } }
       },
       orderBy: { projectNumber: "asc" }
@@ -21,8 +24,8 @@ export const salesPlanRepository = {
     return prisma.project.findUnique({ where: { id: projectId }, select: { id: true, requisitionForm: { select: { id: true } } } });
   },
 
-  updateDetails(projectId: string, data: { clientName?: string; amountOfWorkOrder?: string; excessAmount?: number }) {
-    return prisma.projectRequisitionForm.update({ where: { projectId }, data });
+  updateDetails(id: string, project: Prisma.ProjectUpdateInput, form: Prisma.ProjectRequisitionFormUpdateWithoutProjectInput) {
+    return prisma.project.update({ where: { id }, data: { ...project, requisitionForm: { update: form } } });
   },
 
   /** `uptoDateSale` undefined leaves it as it is; null goes back to the bills. */

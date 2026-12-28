@@ -3,6 +3,7 @@ import { detailedBillRepository } from "../repositories/detailed-bill.repository
 import { projectRepository } from "../repositories/project.repository.js";
 import { projectRequisitionFormRepository } from "../repositories/project-requisition-form.repository.js";
 import { badRequest, conflict, notFound } from "../utils/errors.js";
+import { excessOnProject } from "../utils/project-money.js";
 import type { BillingProjectPayload } from "../validators/project-billing.validator.js";
 
 type BillingEntryFields = {
@@ -298,6 +299,7 @@ export const projectBillingService = {
     const cost = round2(payload.projectCost);
     const gst = round2(cost * 0.18);
     const costChanged = cost !== projectCostOf({ woAmount: project.woAmount, requisitionForm: form });
+    const excess = payload.excessAmount === undefined ? undefined : round2(payload.excessAmount);
     const amounts = { cost: cost.toFixed(2), gst: gst.toFixed(2), total: round2(cost + gst).toFixed(2) };
     const details = {
       ...formDetails(payload.details, form),
@@ -305,7 +307,7 @@ export const projectBillingService = {
       nameOfWork: [project.name, ""].includes(payload.details.nameOfWork) ? name : payload.details.nameOfWork,
       clientName,
       workOrderNumber,
-      ...(payload.excessAmount === undefined ? {} : { excessAmount: round2(payload.excessAmount) }),
+      ...(excess === undefined ? {} : { excessAmount: excess }),
       ...((payload.workOrderDate ?? "") === dayOf(form?.workOrderDate) ? {} : { workOrderDate: parseDateField(payload.workOrderDate) })
     };
 
@@ -315,6 +317,7 @@ export const projectBillingService = {
         name,
         projectNumber,
         ...(costChanged ? { woAmount: amounts.cost, woGstAmount: amounts.gst, woTotalAmount: amounts.total } : {}),
+        ...(excess === undefined || excess === round2(form?.excessAmount ?? 0) ? {} : excessOnProject(excess)),
         ...(numberChanged ? numberParts(projectNumber) : {})
       },
       {

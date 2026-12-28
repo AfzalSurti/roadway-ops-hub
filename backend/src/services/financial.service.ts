@@ -1,4 +1,5 @@
 import { financialRepository } from "../repositories/financial.repository.js";
+import { claimExclGst } from "../utils/bill-calc.js";
 import { badRequest, notFound } from "../utils/errors.js";
 import { PROFESSION_CATALOG_SEED } from "../utils/profession-catalog.js";
 import { withoutEmptyCopies } from "../utils/project-copies.js";
@@ -75,11 +76,6 @@ type BillingRegisterEntry = {
   totalAmount: number;
   chequeAmount: number;
 };
-
-/** A Billing bill's claim without GST; older bills carry only the passed or the total amount. */
-function claimExclGst(entry: BillingRegisterEntry) {
-  return entry.basicAmountClaimed || entry.basicAmountPassed || entry.totalAmount - entry.gstAmount;
-}
 
 /** The payment without the bill's share of GST, so it compares with the work order amount. */
 function receivedExclGst(entry: BillingRegisterEntry) {
