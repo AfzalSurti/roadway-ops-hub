@@ -645,7 +645,34 @@ export type AccountsProject = {
   workOrderNumber: string;
   workOrderDate: string | null;
   billsCount: number;
+  /** The rest of the requisition form; dates as yyyy-mm-dd, blank when not filled in. */
+  details: Record<AccountsProjectDetail, string>;
 };
+
+export type AccountsProjectDetail =
+  | "nameOfWork"
+  | "locationDistrict"
+  | "state"
+  | "costCentreDepartment"
+  | "hodDirectorName"
+  | "agreementNumber"
+  | "agreementDate"
+  | "projectStartingDate"
+  | "projectCompletionDate"
+  | "billingName"
+  | "addressWithPincode"
+  | "pincode"
+  | "gstNumber"
+  | "panTanNumber"
+  | "contactName"
+  | "designation"
+  | "department"
+  | "contactNumber"
+  | "email"
+  | "emdAmount"
+  | "pgSdAmount"
+  | "pgDate"
+  | "pgExpiryDate";
 
 /** One row of the flat per-project RA-bill ledger (client's exact billing register format). */
 export type ProjectBillingEntry = {

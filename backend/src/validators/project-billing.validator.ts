@@ -31,15 +31,48 @@ export const registerProjectSchema = z.object({
   projectCost: z.number().min(0).max(1e12)
 });
 
-/** Accounts' edit of a project. */
+const detailText = z.string().trim().max(2000);
+const detailDate = z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date")]);
+
+/** A project as Accounts adds or edits it; only the name and number are needed, the rest may be blank. */
 export const updateBillingProjectSchema = z.object({
   name: z.string().trim().min(2, "Enter the project name").max(500),
   projectNumber: z.string().trim().toUpperCase().min(1, "Enter the project number").max(100),
   projectCost: z.number().min(0).max(1e12),
   clientName: z.string().trim().max(300),
   workOrderNumber: z.string().trim().max(200),
-  workOrderDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date").nullable()
+  workOrderDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date").nullable(),
+  details: z
+    .object({
+      nameOfWork: detailText,
+      locationDistrict: detailText,
+      state: detailText,
+      costCentreDepartment: detailText,
+      hodDirectorName: detailText,
+      agreementNumber: detailText,
+      agreementDate: detailDate,
+      projectStartingDate: detailDate,
+      projectCompletionDate: detailDate,
+      billingName: detailText,
+      addressWithPincode: detailText,
+      pincode: detailText,
+      gstNumber: detailText,
+      panTanNumber: detailText,
+      contactName: detailText,
+      designation: detailText,
+      department: detailText,
+      contactNumber: detailText,
+      email: detailText,
+      emdAmount: detailText,
+      pgSdAmount: detailText,
+      pgDate: detailDate,
+      pgExpiryDate: detailDate
+    })
+    .refine((d) => Boolean(d.projectStartingDate) === Boolean(d.projectCompletionDate), "Enter both the start and the completion date")
+    .refine((d) => !d.projectStartingDate || d.projectCompletionDate > d.projectStartingDate, "The completion date must be after the start date")
 });
+
+export type BillingProjectPayload = z.infer<typeof updateBillingProjectSchema>;
 
 export const bulkImportBillingEntriesSchema = z.object({
   rows: z.array(upsertBillingEntrySchema).min(1, "No rows to import")

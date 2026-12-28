@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderKanban, Loader2, Pencil, Receipt, Trash2 } from "lucide-react";
+import { FolderKanban, Loader2, Pencil, Plus, Receipt, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageWrapper } from "@/components/PageWrapper";
 import { ProjectEditDialog } from "@/components/accounts/ProjectEditDialog";
@@ -28,6 +28,7 @@ function money(value: number) {
 export default function AccountsProjects() {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<AccountsProject | null>(null);
+  const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<AccountsProject | null>(null);
 
   const { data: projects = [], isLoading, isError } = useQuery({
@@ -57,6 +58,9 @@ export default function AccountsProjects() {
           <FolderKanban className="h-6 w-6" /> Projects
         </h1>
         <p className="page-subtitle">All projects with their details. What you change here shows in every section.</p>
+        <Button size="sm" className="gap-1.5 mt-3" onClick={() => setAdding(true)}>
+          <Plus className="h-4 w-4" /> Add Project
+        </Button>
       </div>
 
       <ProjectFilterBar filters={filters} total={projects.length} placeholder="Search number, name, client or work order..." />
@@ -142,6 +146,7 @@ export default function AccountsProjects() {
         )}
       </div>
 
+      {adding ? <ProjectEditDialog project={null} onClose={() => setAdding(false)} /> : null}
       {editing ? <ProjectEditDialog project={editing} onClose={() => setEditing(null)} /> : null}
 
       <AlertDialog open={Boolean(deleting)} onOpenChange={(open) => !open && setDeleting(null)}>

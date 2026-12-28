@@ -12,6 +12,7 @@ const db = vi.hoisted(() => ({
   findById: vi.fn(),
   findByNameCaseInsensitive: vi.fn(),
   findOtherWithNumber: vi.fn(),
+  create: vi.fn(),
   updateEverywhere: vi.fn(),
   findByProjectId: vi.fn()
 }));
@@ -20,13 +21,20 @@ vi.mock("../../../backend/src/repositories/project.repository", () => ({ project
 vi.mock("../../../backend/src/repositories/project-requisition-form.repository", () => ({ projectRequisitionFormRepository: db }));
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ user: { role: "ACCOUNTS" } }) }));
 
+const details = {
+  nameOfWork: "", locationDistrict: "", state: "", costCentreDepartment: "", hodDirectorName: "", agreementNumber: "",
+  agreementDate: "", projectStartingDate: "", projectCompletionDate: "", billingName: "", addressWithPincode: "", pincode: "",
+  gstNumber: "", panTanNumber: "", contactName: "", designation: "", department: "", contactNumber: "", email: "",
+  emdAmount: "", pgSdAmount: "", pgDate: "", pgExpiryDate: ""
+};
 const payload = {
   name: "Bhavnagar",
   projectNumber: "GSIR2504R",
   projectCost: 1000,
   clientName: "NHAI",
   workOrderNumber: "WO-1",
-  workOrderDate: null
+  workOrderDate: null,
+  details
 };
 const form = { nameOfWork: "05 NHAI", amountOfWorkOrder: "0.00", workOrderValue: "0.00" };
 
@@ -39,7 +47,7 @@ beforeEach(() => {
 });
 
 it("saves the cost on the project and its requisition form, and renames the copies", async () => {
-  await projectBillingService.updateProject("p1", payload);
+  await projectBillingService.updateProject("p1", { ...payload, details: { ...details, nameOfWork: "05 NHAI" } });
   const [id, data, forms, old] = db.updateEverywhere.mock.calls[0];
   expect(id).toBe("p1");
   expect(data).toEqual({ name: "Bhavnagar", projectNumber: "GSIR2504R", woAmount: "1000.00", woGstAmount: "180.00", woTotalAmount: "1180.00" });
@@ -48,11 +56,14 @@ it("saves the cost on the project and its requisition form, and renames the copi
 });
 
 it("leaves the amounts alone when the cost is not changed", async () => {
-  db.findByProjectId.mockResolvedValue({ ...form, nameOfWork: "Long text", amountOfWorkOrder: "1000", workOrderValue: "1180" });
-  await projectBillingService.updateProject("p1", payload);
+  db.findByProjectId.mockResolvedValue({ ...form, amountOfWorkOrder: "1000", workOrderValue: "1180" });
+  await projectBillingService.updateProject("p1", { ...payload, details: { ...details, nameOfWork: "Long text" } });
   const [, data, forms] = db.updateEverywhere.mock.calls[0];
   expect(data).toEqual({ name: "Bhavnagar", projectNumber: "GSIR2504R" });
-  expect(forms.update).toEqual({ clientName: "NHAI", workOrderNumber: "WO-1", workOrderDate: null });
+  expect(forms.update).toMatchObject({ clientName: "NHAI", workOrderNumber: "WO-1", nameOfWork: "Long text" });
+  expect(forms.update).not.toHaveProperty("amountOfWorkOrder");
+  // Blank dates leave the ones on the form as they are.
+  expect(forms.update).not.toHaveProperty("projectStartingDate");
 });
 
 it("keeps the parts of a new number, and refuses a name or number another project has", async () => {
@@ -92,6 +103,39 @@ it("lists the projects, saves an edit, and deletes only after it is confirmed", 
   expect(remove).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Delete Project"));
   await waitFor(() => expect(remove).toHaveBeenCalledWith("p1"));
+});
+
+it("adds a project with its name, number and other details", async () => {
+  vi.spyOn(api, "getAccountsProjects").mockResolvedValue([]);
+  const add = vi.spyOn(api, "addAccountsProject").mockResolvedValue({ id: "p9" });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <AccountsProjects />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  fireEvent.click(screen.getByText("Add Project"));
+  fireEvent.change(screen.getByLabelText("Project Name"), { target: { value: "New road" } });
+  fireEvent.change(screen.getByLabelText("Project No."), { target: { value: "gsae2601r" } });
+  fireEvent.change(screen.getByLabelText("State"), { target: { value: "Gujarat" } });
+  fireEvent.submit(screen.getByLabelText("Project Name").closest("form")!);
+  const sent = {
+    name: "New road", projectNumber: "GSAE2601R", projectCost: 0, clientName: "", workOrderNumber: "", workOrderDate: null,
+    details: { ...details, state: "Gujarat" }
+  };
+  await waitFor(() => expect(add).toHaveBeenCalledWith(sent));
+
+  db.create.mockResolvedValue({ id: "p9" });
+  db.findById.mockResolvedValue({ id: "p9", name: "New road", projectNumber: null, woAmount: "" });
+  db.findByProjectId.mockResolvedValue(null);
+  const dates = { projectStartingDate: "2026-01-01", projectCompletionDate: "2026-01-31" };
+  await projectBillingService.addProject({ ...sent, details: { ...sent.details, ...dates } });
+  expect(db.updateEverywhere.mock.calls[0][2].create).toMatchObject({ nameOfWork: "New road", state: "Gujarat", projectDurationDays: 30 });
+
+  db.findOtherWithNumber.mockResolvedValue({ id: "p2" });
+  await expect(projectBillingService.addProject(sent)).rejects.toThrow("number");
+  expect(db.create).toHaveBeenCalledTimes(1);
 });
 
 it("goes from the dashboard back to the project that was open in Billing", async () => {

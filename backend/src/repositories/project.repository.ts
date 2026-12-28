@@ -73,16 +73,7 @@ export const projectRepository = {
         name: true,
         projectNumber: true,
         woAmount: true,
-        requisitionForm: {
-          select: {
-            clientName: true,
-            workOrderNumber: true,
-            workOrderDate: true,
-            amountOfWorkOrder: true,
-            workOrderValue: true,
-            excessAmount: true
-          }
-        },
+        requisitionForm: true,
         _count: { select: { billingEntries: true } }
       },
       orderBy: { name: "asc" }

@@ -3,6 +3,7 @@ import { detailedBillRepository } from "../repositories/detailed-bill.repository
 import { projectRepository } from "../repositories/project.repository.js";
 import { projectRequisitionFormRepository } from "../repositories/project-requisition-form.repository.js";
 import { badRequest, conflict, notFound } from "../utils/errors.js";
+import type { BillingProjectPayload } from "../validators/project-billing.validator.js";
 
 type BillingEntryFields = {
   date?: string | null;
@@ -34,6 +35,64 @@ function round2(value: number) {
 function money(value?: string | null) {
   const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, "") || "0");
   return Number.isFinite(parsed) ? round2(parsed) : 0;
+}
+
+const dayOf = (date?: Date | null) => date?.toISOString().slice(0, 10) ?? "";
+
+type RequisitionForm = NonNullable<Awaited<ReturnType<typeof projectRequisitionFormRepository.findByProjectId>>>;
+
+/** The rest of a project's details, as Accounts edits them; blank text for what is not filled in. */
+function detailsOf(form: RequisitionForm | null): BillingProjectPayload["details"] {
+  // A form made without dates holds the day it was made, with a duration of 0.
+  const dated = Boolean(form?.projectDurationDays);
+  return {
+    nameOfWork: form?.nameOfWork ?? "",
+    locationDistrict: form?.locationDistrict ?? "",
+    state: form?.state ?? "",
+    costCentreDepartment: form?.costCentreDepartment ?? "",
+    hodDirectorName: form?.hodDirectorName ?? "",
+    agreementNumber: form?.agreementNumber ?? "",
+    agreementDate: dayOf(form?.agreementDate),
+    projectStartingDate: dated ? dayOf(form?.projectStartingDate) : "",
+    projectCompletionDate: dated ? dayOf(form?.projectCompletionDate) : "",
+    billingName: form?.billingName ?? "",
+    addressWithPincode: form?.addressWithPincode ?? "",
+    pincode: form?.pincode ?? "",
+    gstNumber: form?.gstNumber ?? "",
+    panTanNumber: form?.panTanNumber ?? "",
+    contactName: form?.contactName ?? "",
+    designation: form?.designation ?? "",
+    department: form?.department ?? "",
+    contactNumber: form?.contactNumber ?? "",
+    email: form?.email ?? "",
+    emdAmount: form?.emdAmount ?? "",
+    pgSdAmount: form?.pgSdAmount ?? "",
+    pgDate: dayOf(form?.pgDate),
+    pgExpiryDate: dayOf(form?.pgExpiryDate)
+  };
+}
+
+/** `detailsOf` the other way round: what is written on the requisition form. The project's period is left as it is unless changed. */
+function formDetails(details: BillingProjectPayload["details"], form: RequisitionForm | null) {
+  const { agreementNumber, agreementDate, projectStartingDate, projectCompletionDate, pgDate, pgExpiryDate, ...text } = details;
+  const saved = detailsOf(form);
+  const periodChanged = projectStartingDate !== saved.projectStartingDate || projectCompletionDate !== saved.projectCompletionDate;
+  const start = parseDateField(projectStartingDate);
+  const end = parseDateField(projectCompletionDate);
+  return {
+    ...text,
+    agreementNumber: agreementNumber || null,
+    agreementDate: parseDateField(agreementDate),
+    pgDate: parseDateField(pgDate),
+    pgExpiryDate: parseDateField(pgExpiryDate),
+    ...(periodChanged && start && end
+      ? {
+          projectStartingDate: start,
+          projectCompletionDate: end,
+          projectDurationDays: Math.round((end.getTime() - start.getTime()) / 86_400_000)
+        }
+      : {})
+  };
 }
 
 type CostSource = { woAmount: string; requisitionForm: { amountOfWorkOrder: string; workOrderValue: string } | null };
@@ -202,22 +261,23 @@ export const projectBillingService = {
       clientName: project.requisitionForm?.clientName ?? "",
       workOrderNumber: project.requisitionForm?.workOrderNumber ?? "",
       workOrderDate: project.requisitionForm?.workOrderDate ?? null,
-      billsCount: project._count.billingEntries
+      billsCount: project._count.billingEntries,
+      details: detailsOf(project.requisitionForm)
     }));
   },
 
-  /** Accounts' edit of a project, carried to every section that shows it. */
-  async updateProject(
-    projectId: string,
-    payload: {
-      name: string;
-      projectNumber: string;
-      projectCost: number;
-      clientName: string;
-      workOrderNumber: string;
-      workOrderDate: string | null;
+  /** A new project from Accounts; it shows in Billing at once. */
+  async addProject(payload: BillingProjectPayload) {
+    if (await projectRepository.findByNameCaseInsensitive(payload.name)) throw conflict("Another project already has this name");
+    if (await projectRepository.findOtherWithNumber(payload.projectNumber, "")) {
+      throw conflict("Another project already has this project number");
     }
-  ) {
+    const project = await projectRepository.create({ name: payload.name });
+    return this.updateProject(project.id, payload);
+  },
+
+  /** Accounts' edit of a project, carried to every section that shows it. */
+  async updateProject(projectId: string, payload: BillingProjectPayload) {
     const project = await projectRepository.findById(projectId);
     if (!project) throw notFound("Project not found");
     const { name, projectNumber, clientName, workOrderNumber } = payload;
@@ -239,7 +299,14 @@ export const projectBillingService = {
     const gst = round2(cost * 0.18);
     const costChanged = cost !== projectCostOf({ woAmount: project.woAmount, requisitionForm: form });
     const amounts = { cost: cost.toFixed(2), gst: gst.toFixed(2), total: round2(cost + gst).toFixed(2) };
-    const details = { clientName, workOrderNumber, workOrderDate: parseDateField(payload.workOrderDate) };
+    const details = {
+      ...formDetails(payload.details, form),
+      // The name of work is often a longer text of its own; it follows the project name only while it is blank or the same.
+      nameOfWork: [project.name, ""].includes(payload.details.nameOfWork) ? name : payload.details.nameOfWork,
+      clientName,
+      workOrderNumber,
+      ...((payload.workOrderDate ?? "") === dayOf(form?.workOrderDate) ? {} : { workOrderDate: parseDateField(payload.workOrderDate) })
+    };
 
     await projectRepository.updateEverywhere(
       projectId,
@@ -255,8 +322,6 @@ export const projectBillingService = {
         update: {
           ...details,
           ...(numberChanged ? { newProjectNumber: projectNumber, approvedProjectNumber: projectNumber } : {}),
-          // The name of work is often a longer text of its own; it follows only when it was the project name.
-          ...(form && form.nameOfWork === project.name ? { nameOfWork: name } : {}),
           ...(costChanged
             ? {
                 amountOfWorkOrder: amounts.cost,

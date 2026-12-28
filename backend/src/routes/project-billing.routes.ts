@@ -37,6 +37,7 @@ projectBillingRouter.get(
 projectBillingRouter.use(requireRole("ADMIN", "ACCOUNTS"));
 projectBillingRouter.post("/projects", validate(registerProjectSchema), asyncHandler(projectBillingController.registerProject));
 projectBillingRouter.get("/projects", asyncHandler(projectBillingController.listProjects));
+projectBillingRouter.post("/projects/new", validate(updateBillingProjectSchema), asyncHandler(projectBillingController.addProject));
 projectBillingRouter.patch(
   "/projects/:projectId",
   validate(updateBillingProjectSchema),

@@ -24,6 +24,11 @@ export const projectBillingController = {
     return sendSuccess(res, result);
   },
 
+  async addProject(req: Request, res: Response) {
+    const result = await projectBillingService.addProject(req.body);
+    return sendSuccess(res, result, 201);
+  },
+
   async updateProject(req: Request, res: Response) {
     const result = await projectBillingService.updateProject(req.params.projectId, req.body);
     return sendSuccess(res, result);

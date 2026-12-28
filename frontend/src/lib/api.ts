@@ -1522,6 +1522,11 @@ export const api = {
     return request<AccountsProject[]>("/project-billing/projects");
   },
 
+  /** Adds a project; the name and number must not be used by another one. */
+  addAccountsProject(payload: Omit<AccountsProject, "id" | "excessAmount" | "billsCount">) {
+    return request<{ id: string }>("/project-billing/projects/new", { method: "POST", body: JSON.stringify(payload) });
+  },
+
   /** Saves the project's details in every section that shows them. */
   updateAccountsProject(id: string, payload: Omit<AccountsProject, "id" | "excessAmount" | "billsCount">) {
     return request<{ id: string }>(`/project-billing/projects/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
