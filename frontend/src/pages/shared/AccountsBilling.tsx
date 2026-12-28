@@ -159,7 +159,7 @@ export default function AccountsBilling({
       { header: "Project No", value: (r) => r.projectNo },
       { header: "Project / Work", value: (r) => r.dprProject },
       { header: "WO Amt (Excl. GST)", value: (r) => r.workOrderAmountExclGst },
-      { header: "Received", value: (r) => r.receivedAmountExclGst },
+      { header: "Received (Excl. GST)", value: (r) => r.receivedAmountExclGst },
       { header: "Financial Progress %", value: (r) => r.financialProgressPct },
       { header: "RA Bill Raised", value: (r) => r.raBillRaisedClaim },
       { header: "Excess Raised", value: (r) => r.excessBillRaisedClaim },
@@ -397,7 +397,7 @@ export default function AccountsBilling({
                     <th className="text-left font-medium p-3">Project No</th>
                     <th className="text-left font-medium p-3">Project / Work</th>
                     <th className="text-right font-medium p-3">WO Amt (Excl. GST)</th>
-                    <th className="text-right font-medium p-3">Received</th>
+                    <th className="text-right font-medium p-3">Received (Excl. GST)</th>
                     <th className="text-right font-medium p-3">Financial Progress</th>
                     <th className="text-right font-medium p-3">RA Bill Raised</th>
                     <th className="text-right font-medium p-3">Excess Raised</th>

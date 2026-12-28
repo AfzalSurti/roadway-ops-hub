@@ -741,7 +741,7 @@ export default function HodDashboard() {
                   { header: "Project Number", value: (r) => r.project.projectNumber },
                   { header: "Project Name", value: (r) => r.project.name },
                   { header: "WO Amt (Excl. GST)", value: (r) => r.woAmountExclGst },
-                  { header: "Received Amount", value: (r) => r.receivedAmountExclGst },
+                  { header: "Received (Excl. GST)", value: (r) => r.receivedAmountExclGst },
                   { header: "Financial Progress %", value: (r) => r.financialProgressPct },
                   { header: "Billing Amount", value: (r) => r.billingAmount },
                   { header: "Bills Passed", value: (r) => r.billsPassed },
@@ -765,7 +765,7 @@ export default function HodDashboard() {
                   { header: "Project Number", value: (r) => r.project.projectNumber },
                   { header: "Project Name", value: (r) => r.project.name },
                   { header: "WO Amt", value: (r) => r.woAmountExclGst },
-                  { header: "Received", value: (r) => r.receivedAmountExclGst },
+                  { header: "Received (Excl. GST)", value: (r) => r.receivedAmountExclGst },
                   { header: "Progress %", value: (r) => r.financialProgressPct },
                   { header: "Billing", value: (r) => r.billingAmount },
                   { header: "Bills Passed", value: (r) => r.billsPassed },
@@ -789,7 +789,7 @@ export default function HodDashboard() {
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
           <MiniStat label="Total Work Order Amount" value={totals.woAmountExclGst} isCurrency />
-          <MiniStat label="Total Received" value={totals.receivedAmountExclGst} isCurrency />
+          <MiniStat label="Total Received (Excl. GST)" value={totals.receivedAmountExclGst} isCurrency />
           <MiniStat label="Bills Passed" value={totals.billsPassed} />
           <MiniStat label="Bills Remaining" value={totals.billsRemaining} />
         </div>
@@ -801,7 +801,7 @@ export default function HodDashboard() {
                 <th className="py-3 pr-4 text-left font-medium">Project Number</th>
                 <th className="py-3 px-4 text-left font-medium">Project Name</th>
                 <th className="py-3 px-4 text-right font-medium">WO Amt (Excl. GST)</th>
-                <th className="py-3 px-4 text-right font-medium">Received Amount</th>
+                <th className="py-3 px-4 text-right font-medium">Received (Excl. GST)</th>
                 <th className="py-3 px-4 text-right font-medium">Financial Progress (%)</th>
                 <th className="py-3 px-4 text-right font-medium">Billing Amount</th>
                 <th className="py-3 px-4 text-right font-medium">Bills Passed</th>

@@ -73,6 +73,9 @@ export const financialRepository = {
       },
       include: {
         requisitionForm: true,
+        billingEntries: {
+          select: { basicAmountClaimed: true, basicAmountPassed: true, gstAmount: true, totalAmount: true, chequeAmount: true }
+        },
         financialPlan: {
           include: {
             items: true,

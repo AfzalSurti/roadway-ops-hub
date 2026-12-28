@@ -9,7 +9,8 @@ const repository = vi.hoisted(() => ({
   findPlanByProjectId: vi.fn(),
   upsertPlan: vi.fn(),
   nextProfessionSortOrder: vi.fn(),
-  addProfessions: vi.fn()
+  addProfessions: vi.fn(),
+  findAllEligibleProjectsWithFinancial: vi.fn()
 }));
 vi.mock("../../../backend/src/prisma/client", () => ({ prisma: {} }));
 vi.mock("../../../backend/src/repositories/financial.repository", () => ({
@@ -72,6 +73,27 @@ describe("Financial page project list", () => {
     expect(await screen.findByRole("button", { name: "Excess Planning" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "All projects" }));
     expect(await screen.findByText("New project")).toBeInTheDocument();
+  });
+});
+
+describe("bill status of all projects", () => {
+  it("reads bills and payments from the Billing register, without GST", async () => {
+    const bill = { basicAmountClaimed: 0, basicAmountPassed: 0, gstAmount: 0, totalAmount: 0, chequeAmount: 0 };
+    repository.findAllEligibleProjectsWithFinancial.mockResolvedValue([
+      {
+        id: "p1", name: "Road", projectNumber: "1", requisitionForm: { amountOfWorkOrder: "1000" }, financialPlan: null,
+        billingEntries: [
+          { ...bill, basicAmountClaimed: 200, basicAmountPassed: 100, gstAmount: 18, totalAmount: 118, chequeAmount: 118 },
+          { ...bill, basicAmountPassed: 50 },
+          { ...bill, gstAmount: 18, totalAmount: 118 }
+        ]
+      }
+    ]);
+    const { rows } = await financialService.getAllProjectsBillStatus();
+    expect(rows[0]).toMatchObject({
+      raBillRaisedClaim: 350, receivedAmountExclGst: 100, financialProgressPct: 10, planningAmount: 650,
+      billsRaisedCount: 3, billsPassedCount: 1, billsRemainingCount: 2
+    });
   });
 });
 

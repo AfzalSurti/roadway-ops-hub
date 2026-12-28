@@ -1115,11 +1115,11 @@ export type FinancialProjectBillStatusRow = {
   totalExcessExclGst: number;
   excessReceived: number;
   excessBillRaisedClaim: number;
-  /** RA bills raised so far (Normal + Excess). */
+  /** Bills in the Billing register. */
   billsRaisedCount: number;
-  /** Bills with status RECEIVED — payment settled. */
+  /** Bills with a payment received. */
   billsPassedCount: number;
-  /** Bills still in Planning / Put-up-for-payment. */
+  /** Bills with no payment yet. */
   billsRemainingCount: number;
   remark: string;
 };

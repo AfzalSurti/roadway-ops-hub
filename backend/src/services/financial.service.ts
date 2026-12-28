@@ -59,6 +59,24 @@ function getAvailableCarryForwardAmount(raBill: CarryForwardRaBill) {
   return round2(Math.max(getRemainingAmount(raBill) - getAllocatedCarryForwardAmount(raBill), 0));
 }
 
+type BillingRegisterEntry = {
+  basicAmountClaimed: number;
+  basicAmountPassed: number;
+  gstAmount: number;
+  totalAmount: number;
+  chequeAmount: number;
+};
+
+/** A Billing bill's claim without GST; older bills carry only the passed or the total amount. */
+function claimExclGst(entry: BillingRegisterEntry) {
+  return entry.basicAmountClaimed || entry.basicAmountPassed || entry.totalAmount - entry.gstAmount;
+}
+
+/** The payment without the bill's share of GST, so it compares with the work order amount. */
+function receivedExclGst(entry: BillingRegisterEntry) {
+  return entry.totalAmount > 0 ? entry.chequeAmount * (1 - entry.gstAmount / entry.totalAmount) : entry.chequeAmount;
+}
+
 async function getEligibleProjectOrThrow(projectId: string) {
   const project = await financialRepository.findEligibleProjectById(projectId);
   if (!project || !project.requisitionForm) {
@@ -68,6 +86,7 @@ async function getEligibleProjectOrThrow(projectId: string) {
 }
 
 export const financialService = {
+  /** Bills and payments come from the Billing register; only the excess figures come from Financial. */
   async getAllProjectsBillStatus() {
     const projects = await financialRepository.findAllEligibleProjectsWithFinancial();
 
@@ -80,6 +99,7 @@ export const financialService = {
         amountOfWorkOrder?: string | null;
         workOrderValue?: string | null;
       } | null;
+      billingEntries: BillingRegisterEntry[];
       financialPlan?: {
         items?: Array<{ amount: number; planningType?: "NORMAL" | "EXCESS" }>;
         raBills?: Array<{
@@ -95,17 +115,13 @@ export const financialService = {
       const requisition = project.requisitionForm;
       const plan = project.financialPlan;
       const allBills = plan?.raBills ?? [];
-      const normalBills = allBills.filter((bill) => (bill.planningType ?? "NORMAL") === "NORMAL");
+      const entries = project.billingEntries;
       const excessBills = allBills.filter((bill) => (bill.planningType ?? "NORMAL") === "EXCESS");
 
       const workOrderAmountExclGst = round2(parseMoney(requisition?.amountOfWorkOrder || requisition?.workOrderValue));
-      const receivedAmountExclGst = round2(
-        normalBills
-          .filter((bill) => bill.status === "RECEIVED")
-          .reduce((sum, bill) => sum + Number(bill.chequeRtgsAmount || 0), 0)
-      );
+      const receivedAmountExclGst = round2(entries.reduce((sum, entry) => sum + receivedExclGst(entry), 0));
       const financialProgressPct = workOrderAmountExclGst > 0 ? round2((receivedAmountExclGst / workOrderAmountExclGst) * 100) : 0;
-      const raBillRaisedClaim = round2(normalBills.reduce((sum, bill) => sum + Number(bill.totalBillAmount || 0), 0));
+      const raBillRaisedClaim = round2(entries.reduce((sum, entry) => sum + claimExclGst(entry), 0));
       const planningAmount = round2(Math.max(workOrderAmountExclGst - raBillRaisedClaim, 0));
 
       const excessItems = (plan?.items ?? []).filter((item) => (item.planningType ?? "NORMAL") === "EXCESS");
@@ -121,9 +137,9 @@ export const financialService = {
         .reverse()
         .find((bill) => (bill.remark ?? "").trim().length > 0)?.remark ?? "";
 
-      // "Passed" = bill received / payment settled; "remaining" = still in planning or put-up-for-payment.
-      const billsRaisedCount = allBills.length;
-      const billsPassedCount = allBills.filter((bill) => bill.status === "RECEIVED").length;
+      // "Passed" = payment received, the same as in Billing.
+      const billsRaisedCount = entries.length;
+      const billsPassedCount = entries.filter((entry) => entry.chequeAmount > 0).length;
       const billsRemainingCount = billsRaisedCount - billsPassedCount;
 
       return {
