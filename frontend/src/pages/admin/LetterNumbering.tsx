@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useSearchParams } from "react-router-dom";
 import { PageWrapper } from "@/components/PageWrapper";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -390,8 +391,13 @@ function SubjectCategoryField({
 
 export default function LetterNumbering() {
   const queryClient = useQueryClient();
-  const [view, setView] = useState<ViewMode>("list");
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  // The view and the open project are kept in the URL so the Back button returns to them.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view = (searchParams.get("view") as ViewMode | null) ?? "list";
+  const selectedProjectId = searchParams.get("project");
+  const setView = (next: ViewMode) => setSearchParams(selectedProjectId ? { view: next, project: selectedProjectId } : { view: next });
+  const openProject = (projectId: string) => setSearchParams({ view: "database", project: projectId });
+  const closeProject = (replace = false) => setSearchParams({ view }, { replace });
   const [listFilter, setListFilter] = useState("");
   const [filterNumber, setFilterNumber] = useState("");
   const [filterShortName, setFilterShortName] = useState("");
@@ -702,7 +708,7 @@ export default function LetterNumbering() {
     mutationFn: (id: string) => api.deleteLetterProject(id),
     onSuccess: async () => {
       toast.success("Letter project deleted");
-      if (selectedProjectId) setSelectedProjectId(null);
+      if (selectedProjectId) closeProject(true);
       await refresh();
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Delete failed")
@@ -1031,12 +1037,13 @@ export default function LetterNumbering() {
   // Do not auto-select first project — user must search & pick
   useEffect(() => {
     if (view !== "database") return;
-    if (!selectedProjectId) return;
+    if (!selectedProjectId || isLoading) return;
     // If selected project was deleted, clear selection
     if (!letterProjects.some((p) => p.id === selectedProjectId)) {
-      setSelectedProjectId(null);
+      closeProject(true);
     }
-  }, [view, selectedProjectId, letterProjects]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, selectedProjectId, letterProjects, isLoading]);
 
   // Measure the first header row so the filter row can stick right below it inside the table box.
   useEffect(() => {
@@ -1050,7 +1057,7 @@ export default function LetterNumbering() {
   }, [selectedProjectId, loadingSelected, pendingReplyLetters.length, hasLetterFilters]);
 
   const selectLetterProject = (projectId: string) => {
-    setSelectedProjectId(projectId);
+    openProject(projectId);
     setLetterFilters(emptyLetterFilters);
     setSelectedLetterIds(new Set());
     // Clear search so list collapses to only the selected project
@@ -1059,7 +1066,7 @@ export default function LetterNumbering() {
   };
 
   const changeLetterProject = () => {
-    setSelectedProjectId(null);
+    closeProject();
     setLetterFilters(emptyLetterFilters);
     setSelectedLetterIds(new Set());
     setFilterNumber("");
@@ -1355,8 +1362,7 @@ export default function LetterNumbering() {
                               variant="outline"
                               className="gap-1"
                               onClick={() => {
-                                setSelectedProjectId(project.id);
-                                setView("database");
+                                openProject(project.id);
                               }}
                             >
                               <Mail className="h-3.5 w-3.5" />
@@ -1447,7 +1453,6 @@ export default function LetterNumbering() {
                           variant="outline"
                           onClick={() => {
                             selectLetterProject(letter.letterProject.id);
-                            setView("database");
                           }}
                         >
                           Open project

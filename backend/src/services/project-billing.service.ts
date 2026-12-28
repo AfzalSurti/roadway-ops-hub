@@ -2,7 +2,7 @@ import { projectBillingRepository } from "../repositories/project-billing.reposi
 import { detailedBillRepository } from "../repositories/detailed-bill.repository.js";
 import { projectRepository } from "../repositories/project.repository.js";
 import { projectRequisitionFormRepository } from "../repositories/project-requisition-form.repository.js";
-import { badRequest, notFound } from "../utils/errors.js";
+import { badRequest, conflict, notFound } from "../utils/errors.js";
 
 type BillingEntryFields = {
   date?: string | null;
@@ -28,6 +28,19 @@ type BillingEntryFields = {
 
 function round2(value: number) {
   return Number((value ?? 0).toFixed(2));
+}
+
+/** Amounts on the project and its requisition form are typed as text. */
+function money(value?: string | null) {
+  const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, "") || "0");
+  return Number.isFinite(parsed) ? round2(parsed) : 0;
+}
+
+type CostSource = { woAmount: string; requisitionForm: { amountOfWorkOrder: string; workOrderValue: string } | null };
+
+/** Project cost as Billing shows it: from the requisition form, or the project itself while it has no form. */
+function projectCostOf({ woAmount, requisitionForm }: CostSource) {
+  return money(requisitionForm ? requisitionForm.amountOfWorkOrder || requisitionForm.workOrderValue : woAmount);
 }
 
 function parseDateField(value?: string | null) {
@@ -61,6 +74,21 @@ function normalizeNumbers(fields: BillingEntryFields) {
     if (fields[key] !== undefined) out[key] = round2(Number(fields[key]) || 0);
   }
   return out;
+}
+
+/** The parts stored beside a number like GSAE2501R, which the filters and the next serial number use; blank for any other form. */
+function numberParts(projectNumber: string) {
+  const match = projectNumber.match(/^([A-Z])([A-Z])([A-Z]{2})(\d{2})(\d{2})([A-Z])$/);
+  const [, company, unit, department, year, serial, work] = match ?? [];
+  return {
+    projectCodePrefix: match ? `${company}${unit}${department}` : null,
+    companyCode: company ?? null,
+    technicalUnitCode: unit ?? null,
+    subTechnicalUnitCode: department ?? null,
+    workCategoryCode: work ?? null,
+    financialYearShort: match ? Number(year) : null,
+    serialNumber: match ? Number(serial) : null
+  };
 }
 
 /**
@@ -160,6 +188,88 @@ export const projectBillingService = {
       if (action === "existing") action = "completed";
     }
     return { id: project.id, name: project.name, projectNumber: number, action };
+  },
+
+  /** Every project for the Accounts Projects section, whether it can be billed yet or not. */
+  async listProjects() {
+    const projects = await projectRepository.listForAccounts();
+    return projects.map((project) => ({
+      id: project.id,
+      name: project.name,
+      projectNumber: project.projectNumber ?? "",
+      projectCost: projectCostOf(project),
+      excessAmount: round2(project.requisitionForm?.excessAmount ?? 0),
+      clientName: project.requisitionForm?.clientName ?? "",
+      workOrderNumber: project.requisitionForm?.workOrderNumber ?? "",
+      workOrderDate: project.requisitionForm?.workOrderDate ?? null,
+      billsCount: project._count.billingEntries
+    }));
+  },
+
+  /** Accounts' edit of a project, carried to every section that shows it. */
+  async updateProject(
+    projectId: string,
+    payload: {
+      name: string;
+      projectNumber: string;
+      projectCost: number;
+      clientName: string;
+      workOrderNumber: string;
+      workOrderDate: string | null;
+    }
+  ) {
+    const project = await projectRepository.findById(projectId);
+    if (!project) throw notFound("Project not found");
+    const { name, projectNumber, clientName, workOrderNumber } = payload;
+    const form = await projectRequisitionFormRepository.findByProjectId(projectId);
+
+    const sameName = await projectRepository.findByNameCaseInsensitive(name);
+    if (name !== project.name && sameName && sameName.id !== projectId) {
+      throw conflict("Another project already has this name");
+    }
+    const oldNumber = project.projectNumber ?? "";
+    const numberChanged = projectNumber !== oldNumber;
+    if (numberChanged && (await projectRepository.findOtherWithNumber(projectNumber, projectId))) {
+      throw conflict("Another project already has this project number");
+    }
+    // If two projects share the old number, records that keep only the number could belong to either one.
+    const oldNumberShared = Boolean(oldNumber && numberChanged && (await projectRepository.findOtherWithNumber(oldNumber, projectId)));
+
+    const cost = round2(payload.projectCost);
+    const gst = round2(cost * 0.18);
+    const costChanged = cost !== projectCostOf({ woAmount: project.woAmount, requisitionForm: form });
+    const amounts = { cost: cost.toFixed(2), gst: gst.toFixed(2), total: round2(cost + gst).toFixed(2) };
+    const details = { clientName, workOrderNumber, workOrderDate: parseDateField(payload.workOrderDate) };
+
+    await projectRepository.updateEverywhere(
+      projectId,
+      {
+        name,
+        projectNumber,
+        ...(costChanged ? { woAmount: amounts.cost, woGstAmount: amounts.gst, woTotalAmount: amounts.total } : {}),
+        ...(numberChanged ? numberParts(projectNumber) : {})
+      },
+      {
+        // Without a form the project would not show in Billing.
+        create: { ...registerRequisition(projectId, projectNumber, name, cost), approvedBy: "Added from Accounts", ...details },
+        update: {
+          ...details,
+          ...(numberChanged ? { newProjectNumber: projectNumber, approvedProjectNumber: projectNumber } : {}),
+          // The name of work is often a longer text of its own; it follows only when it was the project name.
+          ...(form && form.nameOfWork === project.name ? { nameOfWork: name } : {}),
+          ...(costChanged
+            ? {
+                amountOfWorkOrder: amounts.cost,
+                gstAmount: amounts.gst,
+                totalAmount: amounts.total,
+                ...(form && money(form.workOrderValue) === money(form.amountOfWorkOrder) ? { workOrderValue: amounts.cost } : {})
+              }
+            : {})
+        }
+      },
+      { name: project.name, number: oldNumberShared ? null : oldNumber || null }
+    );
+    return { id: projectId, name, projectNumber, projectCost: cost };
   },
 
   async bulkImport(projectId: string, rows: BillingEntryFields[]) {

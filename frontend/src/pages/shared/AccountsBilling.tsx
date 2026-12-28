@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useUrlTab } from "@/hooks/useUrlTab";
 import { useQuery } from "@tanstack/react-query";
 import { PageWrapper } from "@/components/PageWrapper";
 import { Badge } from "@/components/ui/badge";
@@ -38,7 +39,7 @@ export default function AccountsBilling({
   title?: string;
   subtitle?: string;
 }) {
-  const [tab, setTab] = useState<Tab>("ra-bills");
+  const [tab, setTab] = useUrlTab<Tab>("ra-bills");
   const [search, setSearch] = useState("");
   const [organizationFilter, setOrganizationFilter] = useState("ALL");
   const [financialYearFilter, setFinancialYearFilter] = useState("ALL");

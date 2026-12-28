@@ -10,6 +10,7 @@ import {
   bulkImportBillingEntriesSchema,
   detailedBillSchema,
   registerProjectSchema,
+  updateBillingProjectSchema,
   upsertBillingEntrySchema
 } from "../validators/project-billing.validator.js";
 
@@ -35,6 +36,12 @@ projectBillingRouter.get(
 
 projectBillingRouter.use(requireRole("ADMIN", "ACCOUNTS"));
 projectBillingRouter.post("/projects", validate(registerProjectSchema), asyncHandler(projectBillingController.registerProject));
+projectBillingRouter.get("/projects", asyncHandler(projectBillingController.listProjects));
+projectBillingRouter.patch(
+  "/projects/:projectId",
+  validate(updateBillingProjectSchema),
+  asyncHandler(projectBillingController.updateProject)
+);
 projectBillingRouter.put(
   "/project/:projectId/contract",
   validate(billingContractSchema),

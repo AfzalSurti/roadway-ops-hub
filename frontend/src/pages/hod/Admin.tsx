@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useUrlTab } from "@/hooks/useUrlTab";
 import { PageWrapper } from "@/components/PageWrapper";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -62,7 +63,7 @@ type ProjectAssetGroup = {
 };
 
 export default function HodAdmin() {
-  const [tab, setTab] = useState<AdminTab>("assets");
+  const [tab, setTab] = useUrlTab<AdminTab>("assets");
   const [search, setSearch] = useState("");
   const [organizationFilter, setOrganizationFilter] = useState("ALL");
   const [technicalUnitFilter, setTechnicalUnitFilter] = useState("ALL");

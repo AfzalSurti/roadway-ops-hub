@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useUrlTab } from "@/hooks/useUrlTab";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClipboardList, Download, Eye, FileText, Loader2, Pencil, Plus, Search, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -31,7 +32,7 @@ type Open = { kind: "quotation" | "workOrder"; quotation: QuotationItem | null }
 
 export default function QuotationDashboard({ readOnly = false }: { readOnly?: boolean }) {
   const queryClient = useQueryClient();
-  const [direction, setDirection] = useState<QuotationDirection>("OUTGOING");
+  const [direction, setDirection] = useUrlTab<QuotationDirection>("OUTGOING");
   const [showFormats, setShowFormats] = useState(false);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<QuotationStatus | "ALL">("ALL");

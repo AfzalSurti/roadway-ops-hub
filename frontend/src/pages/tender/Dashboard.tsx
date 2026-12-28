@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useUrlTab } from "@/hooks/useUrlTab";
 import { PageWrapper } from "@/components/PageWrapper";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -199,7 +200,7 @@ export default function TenderDashboard({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const letterPath = readOnly ? "/hod/letter" : "/tender/letter";
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const [tab, setTab] = useUrlTab<Tab>(initialTab);
   const [search, setSearch] = useState("");
   const [workCategoryFilter, setWorkCategoryFilter] = useState("ALL");
   const [clientFilter, setClientFilter] = useState("ALL");

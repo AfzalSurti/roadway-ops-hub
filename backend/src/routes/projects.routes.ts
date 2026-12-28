@@ -21,4 +21,4 @@ projectsRouter.post("/:id/project-number", requireRole("ADMIN", "PMO"), validate
 projectsRouter.post("/import", requireRole("ADMIN", "PMO"), validate(bulkImportProjectsSchema), asyncHandler(projectController.bulkImport));
 projectsRouter.post("/", requireRole("ADMIN", "PMO"), validate(createProjectSchema), asyncHandler(projectController.create));
 projectsRouter.patch("/:id", requireRole("ADMIN", "PMO"), validate(updateProjectSchema), asyncHandler(projectController.update));
-projectsRouter.delete("/:id", requireRole("ADMIN", "PMO"), asyncHandler(projectController.remove));
+projectsRouter.delete("/:id", requireRole("ADMIN", "PMO", "ACCOUNTS"), asyncHandler(projectController.remove));

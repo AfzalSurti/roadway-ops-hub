@@ -5,6 +5,7 @@ import { ThemeProvider } from "next-themes";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/lib/auth";
+import { getLandingPath } from "@/lib/landing-path";
 import { AppLayout } from "@/components/AppLayout";
 import { BackendReadyGate } from "@/components/BackendReadyGate";
 
@@ -55,6 +56,7 @@ import HodStaffPlanning from "./pages/hod/StaffPlanning";
 import InfraBilling from "./pages/infra/Billing";
 import AccountsDashboard from "./pages/accounts/Dashboard";
 import AccountsFinancial from "./pages/accounts/Financial";
+import AccountsProjects from "./pages/accounts/Projects";
 import AccountsBillingLedger from "./pages/accounts/Billing";
 import AccountsRaBills from "./pages/accounts/RaBills";
 import AccountsFinancialPlanning from "./pages/accounts/FinancialPlanning";
@@ -83,19 +85,6 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
   return <>{children}</>;
-}
-
-function getLandingPath(role?: string | null) {
-  if (role === "ADMIN") return "/admin/dashboard";
-  if (role === "PMO") return "/administrative/dashboard";
-  if (role === "HOD") return "/hod/dashboard";
-  if (role === "INFRA") return "/infra/dashboard";
-  if (role === "TENDER") return "/tender/dashboard";
-  if (role === "OPERATIONS") return "/operations/dashboard";
-  if (role === "ACCOUNTS") return "/accounts/dashboard";
-  if (role === "COORDINATOR") return "/coordinator/travel";
-  if (role === "QUOTATION") return "/quotation/dashboard";
-  return "/app/dashboard";
 }
 
 function AdminRoute({ children }: { children: React.ReactNode }) {
@@ -242,6 +231,7 @@ function AppRoutes() {
 
       <Route path="/accounts" element={<AccountsRoute><AppLayout /></AccountsRoute>}>
         <Route path="dashboard" element={<AccountsDashboard />} />
+        <Route path="projects" element={<AccountsProjects />} />
         <Route path="financial" element={<AccountsFinancial />} />
         <Route path="billing" element={<AccountsBillingLedger />} />
         <Route path="ra-bills" element={<AccountsRaBills />} />

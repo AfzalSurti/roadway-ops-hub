@@ -84,6 +84,7 @@ import type {
   PreContractActivityItem,
   ProjectItem,
   ProjectRequisitionFormItem,
+  AccountsProject,
   QuotationDirection,
   QuotationFormatItem,
   QuotationFormatPayload,
@@ -1517,6 +1518,15 @@ export const api = {
   },
 
   /** Adds a project found in a billing workbook, or returns the one that already has its number. */
+  getAccountsProjects() {
+    return request<AccountsProject[]>("/project-billing/projects");
+  },
+
+  /** Saves the project's details in every section that shows them. */
+  updateAccountsProject(id: string, payload: Omit<AccountsProject, "id" | "excessAmount" | "billsCount">) {
+    return request<{ id: string }>(`/project-billing/projects/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+  },
+
   registerBillingProject(payload: { projectNumber: string; name: string; projectCost: number }) {
     return request<{ id: string; name: string; projectNumber: string; action: "existing" | "completed" | "created" }>(
       "/project-billing/projects",

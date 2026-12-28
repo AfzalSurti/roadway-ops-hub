@@ -65,6 +65,78 @@ export const projectRepository = {
     return prisma.project.delete({ where: { id } });
   },
 
+  /** Every project with what the Accounts Projects section shows. */
+  listForAccounts() {
+    return prisma.project.findMany({
+      select: {
+        id: true,
+        name: true,
+        projectNumber: true,
+        woAmount: true,
+        requisitionForm: {
+          select: {
+            clientName: true,
+            workOrderNumber: true,
+            workOrderDate: true,
+            amountOfWorkOrder: true,
+            workOrderValue: true,
+            excessAmount: true
+          }
+        },
+        _count: { select: { billingEntries: true } }
+      },
+      orderBy: { name: "asc" }
+    });
+  },
+
+  findOtherWithNumber(projectNumber: string, exceptId: string) {
+    return prisma.project.findFirst({
+      where: { projectNumber: { equals: projectNumber, mode: "insensitive" }, id: { not: exceptId } }
+    });
+  },
+
+  /**
+   * Saves a project and its requisition form, and gives the new name and number to the sections that keep
+   * their own copy of them (staff planning, letters, tasks, assets, travel). `oldNumber` is null when the
+   * copies can't be matched by number.
+   */
+  async updateEverywhere(
+    id: string,
+    data: Prisma.ProjectUncheckedUpdateInput & { name: string; projectNumber: string },
+    form: { create: Prisma.ProjectRequisitionFormUncheckedCreateInput; update: Prisma.ProjectRequisitionFormUncheckedUpdateInput },
+    old: { name: string; number: string | null }
+  ) {
+    const { name, projectNumber } = data;
+    await prisma.$transaction(async (tx) => {
+      await tx.project.update({ where: { id }, data });
+      await tx.projectRequisitionForm.upsert({ where: { projectId: id }, create: form.create, update: form.update });
+
+      if (name !== old.name) {
+        await tx.subStaffAssignment.updateMany({
+          where: { OR: [{ projectId: id }, { projectId: null, siteName: { equals: old.name, mode: "insensitive" } }] },
+          data: { siteName: name }
+        });
+        await tx.letterProject.updateMany({ where: { linkedProjectId: id, shortName: old.name }, data: { shortName: name } });
+        await tx.task.updateMany({ where: { project: old.name }, data: { project: name } });
+        await tx.asset.updateMany({ where: { projectName: old.name }, data: { projectName: name } });
+      }
+      if (old.number && projectNumber !== old.number) {
+        await tx.task.updateMany({ where: { projectNumber: old.number }, data: { projectNumber } });
+        await tx.task.updateMany({ where: { project: old.number }, data: { project: projectNumber } });
+        await tx.asset.updateMany({ where: { projectNumber: old.number }, data: { projectNumber } });
+        await tx.travelRequest.updateMany({ where: { projectNumber: old.number }, data: { projectNumber } });
+        const letters = await tx.letterProject.findMany({ where: { linkedProjectId: id, projectCode: old.number } });
+        for (const letter of letters) {
+          // Letter projects are unique by number and code, so one that already has the new code stays as it is.
+          const taken = await tx.letterProject.count({
+            where: { projectNumber: letter.projectNumber, projectCode: projectNumber }
+          });
+          if (!taken) await tx.letterProject.update({ where: { id: letter.id }, data: { projectCode: projectNumber } });
+        }
+      }
+    });
+  },
+
   /** Move every project-owned record onto the canonical project before removing the duplicate.
    * The one-to-one records are moved only when the destination does not already have one. */
   async mergeProjects(fromProjectId: string, toProjectId: string, renameTo?: string) {

@@ -19,6 +19,16 @@ export const projectBillingController = {
     return sendSuccess(res, result, 201);
   },
 
+  async listProjects(_req: Request, res: Response) {
+    const result = await projectBillingService.listProjects();
+    return sendSuccess(res, result);
+  },
+
+  async updateProject(req: Request, res: Response) {
+    const result = await projectBillingService.updateProject(req.params.projectId, req.body);
+    return sendSuccess(res, result);
+  },
+
   async bulkImport(req: Request, res: Response) {
     const result = await projectBillingService.bulkImport(req.params.projectId, req.body.rows);
     return sendSuccess(res, result, 201);

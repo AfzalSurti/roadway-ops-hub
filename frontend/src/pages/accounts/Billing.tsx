@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { PageWrapper } from "@/components/PageWrapper";
+import { ProjectEditDialog } from "@/components/accounts/ProjectEditDialog";
 import { ProjectBrowser, projectCodeParts, useOpenProject } from "@/components/ProjectBrowser";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,7 +28,7 @@ import { BillImportDialog } from "@/components/billing/BillImportDialog";
 import { BillWorkbookImportDialog } from "@/components/billing/BillWorkbookImportDialog";
 import { useDragScroll } from "@/hooks/useDragScroll";
 import { downloadBillingImportTemplate } from "@/lib/billing-import";
-import { ArrowLeft, Download, FileSpreadsheet, FileText, FileUp, Landmark, Loader2, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, FileSpreadsheet, FileText, FileUp, Landmark, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 function money(value: number) {
@@ -95,6 +96,7 @@ export default function AccountsBillingLedger() {
   const [showImportDialog, setShowImportDialog] = useState(false);
   const [showWorkbookImport, setShowWorkbookImport] = useState(false);
   const [addForm, setAddForm] = useState<BillFormState>(emptyBillForm);
+  const [editingProject, setEditingProject] = useState(false);
   const [editingBill, setEditingBill] = useState<ProjectBillingEntry | null>(null);
   const [editForm, setEditForm] = useState<BillFormState>(emptyBillForm);
   const { ref: tableBox, ...dragScroll } = useDragScroll<HTMLDivElement>();
@@ -123,6 +125,13 @@ export default function AccountsBillingLedger() {
     queryFn: () => api.getBillingContract(activeProjectId),
     enabled: Boolean(activeProjectId)
   });
+
+  const { data: accountsProjects = [] } = useQuery({
+    queryKey: ["accounts-projects"],
+    queryFn: () => api.getAccountsProjects(),
+    enabled: Boolean(activeProjectId)
+  });
+  const activeProject = accountsProjects.find((p) => p.id === activeProjectId);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["billing-entries", activeProjectId] });
 
@@ -226,6 +235,16 @@ export default function AccountsBillingLedger() {
             <h2 className="text-lg font-semibold">
               {projectDetail ? `${projectDetail.project.projectNumber} - ${projectDetail.project.name}` : "Loading project..."}
             </h2>
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              disabled={!activeProject}
+              onClick={() => setEditingProject(true)}
+            >
+              <Pencil className="h-4 w-4" />
+              Edit Project
+            </Button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4 text-sm">
             <div className="rounded-xl border border-border/40 bg-secondary/20 p-3">
@@ -389,6 +408,10 @@ export default function AccountsBillingLedger() {
           )}
         </div>
       )}
+
+      {editingProject && activeProject ? (
+        <ProjectEditDialog project={activeProject} onClose={() => setEditingProject(false)} />
+      ) : null}
 
       <Dialog open={showAddBill} onOpenChange={setShowAddBill}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">

@@ -73,6 +73,7 @@ const operationsNav = [
 
 const accountsNav = [
   { to: "/accounts/dashboard", icon: LayoutDashboard, label: "Dashboard" },
+  { to: "/accounts/projects", icon: FolderKanban, label: "Projects" },
   { to: "/accounts/financial", icon: Landmark, label: "Financial" },
   { to: "/accounts/billing", icon: Receipt, label: "Billing" },
   { to: "/accounts/ra-bills", icon: FileText, label: "RA Bills" },

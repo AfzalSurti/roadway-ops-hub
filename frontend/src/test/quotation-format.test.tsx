@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import jsPDF from "jspdf";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as XLSX from "xlsx";
 import { quotationFormatSchema } from "../../../backend/src/validators/quotation.validator";
@@ -141,7 +142,11 @@ const bridge: QuotationFormatItem = {
   terms: { ...EMPTY_TERMS, payment: [{ unit: "PERCENT", value: 100, description: "on submission" }] }
 };
 const wrap = (node: React.ReactNode) =>
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>{node}</MemoryRouter>
+    </QueryClientProvider>
+  );
 const choose = async (label: RegExp) => {
   fireEvent.keyDown(screen.getByRole("combobox", { name: "Service" }), { key: "Enter" });
   fireEvent.click(await screen.findByRole("option", { name: label }));

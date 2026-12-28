@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { useUrlTab } from "@/hooks/useUrlTab";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Download, Loader2, Maximize2, Search, Users } from "lucide-react";
 import { api } from "@/lib/api";
@@ -95,7 +96,7 @@ export default function HodStaffPlanning() {
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [client, setClient] = useState<ClientFilter>("ALL");
-  const [tab, setTab] = useState("overview");
+  const [tab, setTab] = useUrlTab<string>("overview");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<PersonStatus | "ALL">("ALL");
   const [showBoard, setShowBoard] = useState(false);

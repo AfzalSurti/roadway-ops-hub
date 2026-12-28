@@ -634,6 +634,19 @@ export type FinancialProjectDetail = {
   plan: FinancialPlan | null;
 };
 
+/** A project as the Accounts Projects section shows and edits it. */
+export type AccountsProject = {
+  id: string;
+  name: string;
+  projectNumber: string;
+  projectCost: number;
+  excessAmount: number;
+  clientName: string;
+  workOrderNumber: string;
+  workOrderDate: string | null;
+  billsCount: number;
+};
+
 /** One row of the flat per-project RA-bill ledger (client's exact billing register format). */
 export type ProjectBillingEntry = {
   id: string;

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useUrlTab } from "@/hooks/useUrlTab";
 import { PageWrapper } from "@/components/PageWrapper";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -85,7 +86,7 @@ export default function StaffPlanning() {
   const [profileProjectName, setProfileProjectName] = useState<string | null>(null);
   const [solutionStaffName, setSolutionStaffName] = useState<string | null>(null);
   const [solutionCategory, setSolutionCategory] = useState<SubStaffClientCategory | undefined>(undefined);
-  const [mainTab, setMainTab] = useState("data-entry");
+  const [mainTab, setMainTab] = useUrlTab<string>("data-entry");
   const [showClashBoard, setShowClashBoard] = useState(false);
   const [profileClient, setProfileClient] = useState<SubStaffClientCategory | undefined>(undefined);
   const [reassignmentAssignmentId, setReassignmentAssignmentId] = useState<string | null>(null);

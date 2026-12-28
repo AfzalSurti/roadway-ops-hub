@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { quotationRepository } from "../../../backend/src/repositories/quotation.repository";
 import { projectRepository } from "../../../backend/src/repositories/project.repository";
@@ -61,7 +62,9 @@ const pdfText = (doc: { output: () => string }) => doc.output();
 function show(readOnly = false) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <QuotationDashboard readOnly={readOnly} />
+      <MemoryRouter>
+        <QuotationDashboard readOnly={readOnly} />
+      </MemoryRouter>
     </QueryClientProvider>
   );
 }

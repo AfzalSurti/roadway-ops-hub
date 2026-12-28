@@ -1,15 +1,8 @@
 import { ArrowLeft } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
+import { getLandingPath } from "@/lib/landing-path";
 import { cn } from "@/lib/utils";
-
-function getHomePath(role?: string | null) {
-  if (role === "ADMIN") return "/admin/dashboard";
-  if (role === "PMO") return "/administrative/dashboard";
-  if (role === "HOD") return "/hod/dashboard";
-  if (role === "INFRA") return "/infra/dashboard";
-  return "/app/dashboard";
-}
 
 type BackButtonProps = {
   className?: string;
@@ -20,12 +13,10 @@ export function BackButton({ className, label = "Back" }: BackButtonProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
-  const homePath = getHomePath(user?.role);
+  const homePath = getLandingPath(user?.role);
 
-  const canGoBack =
-    typeof window !== "undefined" &&
-    window.history.length > 1 &&
-    location.key !== "default";
+  // React Router counts the pages opened in this tab; 0 is the first one, and going back from it would leave the app.
+  const canGoBack = (window.history.state?.idx ?? 0) > 0;
 
   const handleBack = () => {
     if (canGoBack) {
@@ -35,8 +26,8 @@ export function BackButton({ className, label = "Back" }: BackButtonProps) {
     navigate(homePath);
   };
 
-  // Hide on the home dashboard itself — nowhere useful to go “back”
-  if (location.pathname === homePath) {
+  // Hidden only when the home page is the first page opened: there is nothing to go back to
+  if (!canGoBack && location.pathname === homePath) {
     return null;
   }
 
