@@ -1,6 +1,7 @@
 import type { QuotationDirection } from "@prisma/client";
 import type { Request, Response } from "express";
-import { quotationService } from "../services/quotation.service.js";
+import { designEstimateService } from "../services/design-estimate.service.js";
+import { quotationCategoryOf, quotationService } from "../services/quotation.service.js";
 import { badRequest } from "../utils/errors.js";
 import { sendSuccess } from "../utils/response.js";
 
@@ -8,9 +9,12 @@ function parseDirection(value: unknown): QuotationDirection | undefined {
   return value === "OUTGOING" || value === "INCOMING" ? value : undefined;
 }
 
+/** The one service this login works on, or null for all. */
+const categoryOf = (req: Request) => quotationCategoryOf(req.user!);
+
 export const quotationController = {
   async list(req: Request, res: Response) {
-    return sendSuccess(res, await quotationService.list(parseDirection(req.query.direction)));
+    return sendSuccess(res, await quotationService.list(parseDirection(req.query.direction), await categoryOf(req)));
   },
   async tenderBids(_req: Request, res: Response) {
     return sendSuccess(res, await quotationService.listTenderBids());
@@ -26,24 +30,37 @@ export const quotationController = {
     return sendSuccess(res, await quotationService.listFormats());
   },
   async saveFormat(req: Request, res: Response) {
-    return sendSuccess(res, await quotationService.saveFormat(req.params.workCategory, req.body));
+    return sendSuccess(res, await quotationService.saveFormat(req.params.workCategory, req.body, await categoryOf(req)));
   },
   async removeFormat(req: Request, res: Response) {
-    return sendSuccess(res, await quotationService.removeFormat(req.params.workCategory));
+    return sendSuccess(res, await quotationService.removeFormat(req.params.workCategory, await categoryOf(req)));
   },
   async create(req: Request, res: Response) {
-    return sendSuccess(res, await quotationService.create(req.body), 201);
+    return sendSuccess(res, await quotationService.create(req.body, await categoryOf(req)), 201);
   },
   async update(req: Request, res: Response) {
-    return sendSuccess(res, await quotationService.update(req.params.id, req.body));
+    return sendSuccess(res, await quotationService.update(req.params.id, req.body, await categoryOf(req)));
   },
   async remove(req: Request, res: Response) {
-    return sendSuccess(res, await quotationService.remove(req.params.id));
+    return sendSuccess(res, await quotationService.remove(req.params.id, await categoryOf(req)));
   },
   async saveWorkOrder(req: Request, res: Response) {
-    return sendSuccess(res, await quotationService.saveWorkOrder(req.params.id, req.body));
+    return sendSuccess(res, await quotationService.saveWorkOrder(req.params.id, req.body, await categoryOf(req)));
   },
   async sendToAdmin(req: Request, res: Response) {
-    return sendSuccess(res, await quotationService.sendToAdmin(req.params.id));
+    return sendSuccess(res, await quotationService.sendToAdmin(req.params.id, await categoryOf(req)));
+  },
+
+  async listEstimates(req: Request, res: Response) {
+    return sendSuccess(res, await designEstimateService.list(await categoryOf(req)));
+  },
+  async createEstimate(req: Request, res: Response) {
+    return sendSuccess(res, await designEstimateService.create(req.body, await categoryOf(req)), 201);
+  },
+  async updateEstimate(req: Request, res: Response) {
+    return sendSuccess(res, await designEstimateService.update(req.params.id, req.body, await categoryOf(req)));
+  },
+  async removeEstimate(req: Request, res: Response) {
+    return sendSuccess(res, await designEstimateService.remove(req.params.id, await categoryOf(req)));
   }
 };

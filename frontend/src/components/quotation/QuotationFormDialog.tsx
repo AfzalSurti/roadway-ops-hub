@@ -20,17 +20,23 @@ function toForm(q: QuotationItem): QuotationPayload {
   return { ...rest, quotationDate: q.quotationDate.slice(0, 10) };
 }
 
-export function QuotationFormDialog({ direction, quotation, readOnly = false, onClose }: {
+export function QuotationFormDialog({ direction, quotation, readOnly = false, onClose, initial, lockedCategory }: {
   direction: QuotationDirection;
   /** null = a new one */
   quotation: QuotationItem | null;
   readOnly?: boolean;
   onClose: () => void;
+  /** A new quotation's details filled in from elsewhere (a Detailed Design estimate). */
+  initial?: Partial<QuotationPayload>;
+  /** The only service this login works on. */
+  lockedCategory?: string | null;
 }) {
   const ours = direction === "OUTGOING";
   const party = ours ? "Client" : "Vendor";
   const queryClient = useQueryClient();
-  const [form, setForm] = useState<QuotationPayload>(() => (quotation ? toForm(quotation) : emptyQuotation(direction)));
+  const [form, setForm] = useState<QuotationPayload>(() =>
+    quotation ? toForm(quotation) : { ...emptyQuotation(direction), ...(lockedCategory ? { workCategory: lockedCategory } : {}), ...initial }
+  );
   const set = (patch: Partial<QuotationPayload>) => setForm((prev) => ({ ...prev, ...patch }));
 
   const { data: bids = [] } = useQuery({ queryKey: ["quotation-tender-bids"], queryFn: () => api.getQuotationTenderBids(), enabled: !readOnly });
@@ -176,7 +182,7 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
               <Field label="Quotation No." error={missing.quotationNo}><Input value={quotationNo} onChange={(e) => set({ quotationNo: e.target.value })} /></Field>
               <Field label="Date" error={missing.quotationDate}><Input type="date" value={form.quotationDate} onChange={(e) => set({ quotationDate: e.target.value })} /></Field>
               <Field label="Service">
-                <Select value={form.workCategory} onValueChange={(workCategory) => set({ workCategory })}>
+                <Select value={form.workCategory} disabled={Boolean(lockedCategory)} onValueChange={(workCategory) => set({ workCategory })}>
                   <SelectTrigger aria-label="Service"><SelectValue /></SelectTrigger>
                   <SelectContent>{WORK_CATEGORY_OPTIONS.map((o) => <SelectItem key={o.code} value={o.code}>{o.code} — {o.label}</SelectItem>)}</SelectContent>
                 </Select>

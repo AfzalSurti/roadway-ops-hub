@@ -139,6 +139,8 @@ model User {
   isActive                   Boolean              @default(true)
   /// Set when the Travel Desk makes or resets the password: the person must change it at the next login.
   mustChangePassword         Boolean              @default(false)
+  /// A QUOTATION login that works on one service only (e.g. DD). Empty = every service (the Quotation admin).
+  quotationCategory          String?
   /// The coordinator who reviews this employee's travel requests first.
   travelCoordinatorId        String?
   travelCoordinator          User?                @relation("TravelCoordinator", fields: [travelCoordinatorId], references: [id], onDelete: SetNull)
@@ -1665,9 +1667,32 @@ model Quotation {
   updatedAt       DateTime            @updatedAt
   tenderBid       TenderBid?          @relation(fields: [tenderBidId], references: [id], onDelete: SetNull)
   workOrder       QuotationWorkOrder?
+  designEstimate  DesignEstimate?
 
   @@index([direction, quotationDate])
   @@index([tenderBidId])
+}
+
+/// A Detailed Design estimate: the project's quantities and the rates give the fee, and the quotation is made from it.
+model DesignEstimate {
+  id              String     @id @default(cuid())
+  nameOfWork      String
+  partyName       String     @default("")
+  partyAddress    String     @default("")
+  department      String     @default("")
+  state           String     @default("")
+  lengthKm        Float      @default(0)
+  /// Quantities, rates and settings (see frontend/src/lib/design-estimate.ts)
+  data            Json
+  /// Design charges with the additional expenses, as worked out from the data
+  estimatedAmount Float      @default(0)
+  /// The fee to quote: starts at the estimate, can be changed
+  quotedFee       Float      @default(0)
+  /// The quotation made from this estimate
+  quotationId     String?    @unique
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  quotation       Quotation? @relation(fields: [quotationId], references: [id], onDelete: SetNull)
 }
 
 /// The standard quotation of a service. A new quotation for that service starts from it.

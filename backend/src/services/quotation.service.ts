@@ -3,16 +3,33 @@ import { logger } from "../config/logger.js";
 import { projectRepository } from "../repositories/project.repository.js";
 import { quotationRepository, type QuotationRecord } from "../repositories/quotation.repository.js";
 import { userRepository } from "../repositories/user.repository.js";
-import { badRequest, conflict, notFound } from "../utils/errors.js";
+import { prisma } from "../prisma/client.js";
+import { badRequest, conflict, forbidden, notFound } from "../utils/errors.js";
 import { nextNumber, numberSeries, QUOTATION_COMPANY_PREFIX } from "../utils/quotation.js";
 import type { QuotationFormatInput, QuotationInput, QuotationWorkOrderInput } from "../validators/quotation.validator.js";
 import { notificationService } from "./notification.service.js";
 
 const money = (value: number) => value.toFixed(2);
 
+/**
+ * The one service a QUOTATION login works on (e.g. DD), or null for every service:
+ * the Quotation admin, and Admin / HOD.
+ */
+export async function quotationCategoryOf(user: { id: string; role: string }) {
+  if (user.role !== "QUOTATION") return null;
+  const found = await prisma.user.findUnique({ where: { id: user.id }, select: { quotationCategory: true } });
+  return found?.quotationCategory || null;
+}
+
+/** A login limited to one service cannot touch another service's quotations. */
+function checkCategory(category: string | null, workCategory: string) {
+  if (category && workCategory !== category) throw forbidden(`This login works on ${category} quotations only`);
+}
+
 function toData(input: QuotationInput) {
+  const { designEstimateId: _designEstimateId, ...rest } = input;
   return {
-    ...input,
+    ...rest,
     // Work orders to vendors are always given by Geo Designs.
     companyCode: input.direction === "INCOMING" ? "G" : input.companyCode,
     amount: input.fees.reduce((sum, fee) => sum + fee.amount, 0),
@@ -87,8 +104,8 @@ export function buildProject(quotation: QuotationRecord) {
 }
 
 export const quotationService = {
-  list(direction?: QuotationDirection) {
-    return quotationRepository.findMany(direction);
+  list(direction?: QuotationDirection, category: string | null = null) {
+    return quotationRepository.findMany(direction, category ?? undefined);
   },
 
   listTenderBids() {
@@ -100,19 +117,21 @@ export const quotationService = {
   },
 
   /** One standard per service: a new one takes the place of the old. */
-  saveFormat(workCategory: string, input: QuotationFormatInput) {
+  saveFormat(workCategory: string, input: QuotationFormatInput, category: string | null = null) {
     if (!/^[A-Z]{2}$/.test(workCategory)) throw badRequest("Choose the service");
+    checkCategory(category, workCategory);
     return quotationRepository.saveFormat(workCategory, input);
   },
 
-  async removeFormat(workCategory: string) {
+  async removeFormat(workCategory: string, category: string | null = null) {
+    checkCategory(category, workCategory);
     await quotationRepository.deleteFormat(workCategory);
     return { deleted: true };
   },
 
-  async getById(id: string) {
+  async getById(id: string, category: string | null = null) {
     const quotation = await quotationRepository.findById(id);
-    if (!quotation) throw notFound("Quotation not found");
+    if (!quotation || (category && quotation.workCategory !== category)) throw notFound("Quotation not found");
     return quotation;
   },
 
@@ -129,28 +148,35 @@ export const quotationService = {
     if (existing && existing.id !== id) throw conflict(`Quotation No. ${input.quotationNo} is already used`);
   },
 
-  async create(input: QuotationInput) {
+  async create(input: QuotationInput, category: string | null = null) {
+    checkCategory(category, input.workCategory);
     await this.checkQuotationNo(input);
-    return quotationRepository.create(toData(input));
+    const created = await quotationRepository.create(toData(input));
+    // Made from a Detailed Design estimate: the estimate now points to its quotation.
+    if (input.designEstimateId) {
+      await prisma.designEstimate.updateMany({ where: { id: input.designEstimateId, quotationId: null }, data: { quotationId: created.id } });
+    }
+    return created;
   },
 
-  async update(id: string, input: QuotationInput) {
-    const quotation = await this.getById(id);
+  async update(id: string, input: QuotationInput, category: string | null = null) {
+    checkCategory(category, input.workCategory);
+    const quotation = await this.getById(id, category);
     if (input.direction !== quotation.direction) throw badRequest("The kind of quotation cannot be changed");
     await this.checkQuotationNo(input, id);
     // Once there is a work order the quotation stays won.
     return quotationRepository.update(id, { ...toData(input), status: quotation.workOrder ? "WON" : input.status });
   },
 
-  async remove(id: string) {
-    const quotation = await this.getById(id);
+  async remove(id: string, category: string | null = null) {
+    const quotation = await this.getById(id, category);
     if (quotation.workOrder?.linkedProjectId) throw badRequest("This work is already with Admin, so it cannot be deleted");
     await quotationRepository.delete(id);
     return { deleted: true };
   },
 
-  async saveWorkOrder(id: string, input: QuotationWorkOrderInput) {
-    const quotation = await this.getById(id);
+  async saveWorkOrder(id: string, input: QuotationWorkOrderInput, category: string | null = null) {
+    const quotation = await this.getById(id, category);
     if (quotation.direction === "INCOMING") {
       const existing = await quotationRepository.findVendorOrderByNumber(input.orderNo);
       if (existing && existing.quotationId !== id) throw conflict(`Work Order No. ${input.orderNo} is already used`);
@@ -169,8 +195,8 @@ export const quotationService = {
   },
 
   /** Makes the project and its requisition form for Admin, who then gives the project number. */
-  async sendToAdmin(id: string) {
-    const quotation = await this.getById(id);
+  async sendToAdmin(id: string, category: string | null = null) {
+    const quotation = await this.getById(id, category);
     if (quotation.direction !== "OUTGOING") throw badRequest("Only work given to us becomes a project");
     if (!quotation.workOrder) throw badRequest("Enter the client's work order first");
     if (quotation.workOrder.linkedProjectId) throw badRequest("This work is already with Admin");

@@ -101,6 +101,7 @@ import type {
   TenderBidItem,
   TenderBidStatus
 } from "./domain";
+import type { DesignEstimateItem, DesignEstimatePayload } from "./design-estimate";
 
   const API_BASE_URL = (import.meta.env.VITE_API_URL ?? "http://localhost:4000").replace(/\/+$/, "");
 
@@ -2522,6 +2523,21 @@ export const api = {
 
   deleteQuotation(id: string) {
     return request<{ deleted: boolean }>(`/quotations/${id}`, { method: "DELETE" });
+  },
+
+  getDesignEstimates() {
+    return request<DesignEstimateItem[]>("/quotations/estimates");
+  },
+
+  saveDesignEstimate(id: string | null, payload: DesignEstimatePayload) {
+    return request<DesignEstimateItem>(id ? `/quotations/estimates/${id}` : "/quotations/estimates", {
+      method: id ? "PUT" : "POST",
+      body: JSON.stringify(payload)
+    });
+  },
+
+  deleteDesignEstimate(id: string) {
+    return request<{ deleted: boolean }>(`/quotations/estimates/${id}`, { method: "DELETE" });
   },
 
   saveQuotationWorkOrder(id: string, payload: QuotationWorkOrderPayload) {

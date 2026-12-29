@@ -43,7 +43,9 @@ export const quotationSchema = z.object({
   status: z.enum(["DRAFT", "SENT", "LOST"]),
   attachmentUrl: url,
   remarks: text(4000),
-  tenderBidId: z.string().nullable().optional()
+  tenderBidId: z.string().nullable().optional(),
+  /** Set when the quotation is made from a Detailed Design estimate */
+  designEstimateId: z.string().nullable().optional()
 });
 
 export const quotationWorkOrderSchema = z.object({
@@ -68,3 +70,30 @@ export const quotationFormatSchema = z.object({
 export type QuotationFormatInput = z.infer<typeof quotationFormatSchema>;
 export type QuotationInput = z.infer<typeof quotationSchema>;
 export type QuotationWorkOrderInput = z.infer<typeof quotationWorkOrderSchema>;
+
+const figure = z.number().min(0).max(1e12);
+const label = text(300);
+
+/** A Detailed Design estimate: the project's quantities and the rates (all editable). */
+export const designEstimateSchema = z.object({
+  nameOfWork: text(1000).min(1, "Name of work is required"),
+  partyName: text(300),
+  partyAddress: text(1000),
+  department: text(100),
+  state: text(100),
+  lengthKm: z.number().min(0).max(100000),
+  data: z.object({
+    /** Borehole charge per running metre (soil / rock) */
+    boreRate: figure,
+    /** Additional expenses on the rate per km, in % */
+    additionalPercent: z.number().min(0).max(1000),
+    perKm: z.array(z.object({ label, rate: figure })).max(50),
+    lumpSum: z.array(z.object({ label, amount: figure })).max(50),
+    structures: z.array(z.object({ label, count: figure, rate: figure, boreholes: figure, depth: figure })).max(50),
+    misc: z.array(z.object({ label, qty: figure, unit: text(30), rate: figure })).max(80)
+  }),
+  estimatedAmount: figure,
+  quotedFee: figure
+});
+
+export type DesignEstimateInput = z.infer<typeof designEstimateSchema>;

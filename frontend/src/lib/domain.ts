@@ -31,6 +31,8 @@ export type ApiUser = {
   employeeCode?: string | null;
   /** Set when the Travel Desk made or reset the password: it must be changed before anything else. */
   mustChangePassword?: boolean;
+  /** A QUOTATION login that works on one service only (e.g. DD); empty for the Quotation admin. */
+  quotationCategory?: string | null;
 };
 
 export type CreateEmployeeResponse = {
@@ -1365,6 +1367,8 @@ export type QuotationPayload = {
   attachmentUrl?: string | null;
   remarks: string;
   tenderBidId?: string | null;
+  /** Set when it is made from a Detailed Design estimate */
+  designEstimateId?: string | null;
 };
 
 export type QuotationWorkOrderItem = QuotationWorkOrderPayload & {

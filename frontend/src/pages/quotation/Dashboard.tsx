@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClipboardList, Download, Eye, FileText, Loader2, Pencil, Plus, Search, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageWrapper } from "@/components/PageWrapper";
+import { DesignEstimates } from "@/components/quotation/DesignEstimates";
 import { QuotationFormDialog } from "@/components/quotation/QuotationFormDialog";
 import { StandardFormats } from "@/components/quotation/StandardFormats";
 import { WorkOrderDialog } from "@/components/quotation/WorkOrderDialog";
@@ -12,7 +13,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
-import type { QuotationDirection, QuotationItem, QuotationStatus } from "@/lib/domain";
+import { useAuth } from "@/lib/auth";
+import type { DesignEstimateItem } from "@/lib/design-estimate";
+import type { QuotationDirection, QuotationItem, QuotationPayload, QuotationStatus } from "@/lib/domain";
 import { formatDay, formatRs, statusLabel } from "@/lib/quotation";
 import { downloadQuotationPdf, downloadVendorWorkOrderPdf } from "@/lib/quotation-pdf";
 
@@ -28,12 +31,40 @@ const STATUS_COLOR: Record<QuotationStatus, string> = {
   LOST: "bg-red-500/15 text-red-500"
 };
 
-type Open = { kind: "quotation" | "workOrder"; quotation: QuotationItem | null } | null;
+type Open = { kind: "quotation" | "workOrder"; quotation: QuotationItem | null; initial?: Partial<QuotationPayload> } | null;
 
 export default function QuotationDashboard({ readOnly = false }: { readOnly?: boolean }) {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  // A login for one service (e.g. the Detailed Design login) sees and makes only that service's quotations.
+  const lockedCategory = user?.role === "QUOTATION" ? user.quotationCategory || null : null;
+  const canEstimate = !lockedCategory || lockedCategory === "DD";
   const [direction, setDirection] = useUrlTab<QuotationDirection>("OUTGOING");
-  const [showFormats, setShowFormats] = useState(false);
+  const [view, setView] = useState<"list" | "formats" | "estimates">("list");
+  const showFormats = view === "formats";
+  const showEstimates = view === "estimates";
+  const setShowFormats = (on: boolean) => setView(on ? "formats" : "list");
+
+  /** The quotation form, filled from a Detailed Design estimate. */
+  const makeQuotation = (e: DesignEstimateItem) => {
+    setView("list");
+    setDirection("OUTGOING");
+    setOpen({
+      kind: "quotation",
+      quotation: null,
+      initial: {
+        workCategory: "DD",
+        nameOfWork: e.nameOfWork,
+        partyName: e.partyName,
+        partyAddress: e.partyAddress,
+        department: e.department,
+        state: e.state,
+        projectLengthKm: e.lengthKm,
+        fees: [{ description: "", amount: e.quotedFee }],
+        designEstimateId: e.id
+      }
+    });
+  };
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<QuotationStatus | "ALL">("ALL");
   const [open, setOpen] = useState<Open>(null);
@@ -85,14 +116,16 @@ export default function QuotationDashboard({ readOnly = false }: { readOnly?: bo
     <PageWrapper className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Quotation</h1>
+          <h1 className="text-2xl font-bold">{lockedCategory === "DD" ? "Detailed Design Quotation" : "Quotation"}</h1>
           <p className="text-sm text-muted-foreground">
             {showFormats
               ? "The standard quotation of each service. Choosing the service in New Quotation fills in its scope and terms."
-              : TABS.find((t) => t.value === direction)?.hint}
+              : showEstimates
+                ? "Enter a project's details and check the rates: the fee is worked out, and the quotation is made from it."
+                : TABS.find((t) => t.value === direction)?.hint}
           </p>
         </div>
-        {!readOnly && !showFormats ? (
+        {!readOnly && view === "list" ? (
           <Button className="gap-2" onClick={() => setOpen({ kind: "quotation", quotation: null })}>
             <Plus className="h-4 w-4" /> {ours ? "New Quotation" : "Add Vendor Quotation"}
           </Button>
@@ -100,11 +133,16 @@ export default function QuotationDashboard({ readOnly = false }: { readOnly?: bo
       </div>
 
       <div className="flex flex-wrap gap-2">
+        {canEstimate ? (
+          <Button variant={showEstimates ? "default" : "outline"} aria-pressed={showEstimates} onClick={() => setView("estimates")}>
+            Detailed Design Estimates
+          </Button>
+        ) : null}
         {TABS.map((tab) => (
           <Button
             key={tab.value}
-            variant={!showFormats && direction === tab.value ? "default" : "outline"}
-            aria-pressed={!showFormats && direction === tab.value}
+            variant={view === "list" && direction === tab.value ? "default" : "outline"}
+            aria-pressed={view === "list" && direction === tab.value}
             onClick={() => {
               setShowFormats(false);
               setDirection(tab.value);
@@ -117,7 +155,7 @@ export default function QuotationDashboard({ readOnly = false }: { readOnly?: bo
         <Button variant={showFormats ? "default" : "outline"} aria-pressed={showFormats} onClick={() => setShowFormats(true)}>Standard Formats</Button>
       </div>
 
-      {showFormats ? <StandardFormats readOnly={readOnly} /> : <>
+      {showFormats ? <StandardFormats readOnly={readOnly} /> : showEstimates ? <DesignEstimates readOnly={readOnly} onMakeQuotation={makeQuotation} /> : <>
       <div className="glass-panel flex flex-wrap items-center gap-3 p-4">
         <div className="relative min-w-[220px] flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -239,7 +277,7 @@ export default function QuotationDashboard({ readOnly = false }: { readOnly?: bo
       </>}
 
       {open?.kind === "quotation" ? (
-        <QuotationFormDialog direction={direction} quotation={open.quotation} readOnly={readOnly} onClose={() => setOpen(null)} />
+        <QuotationFormDialog direction={direction} quotation={open.quotation} readOnly={readOnly} onClose={() => setOpen(null)} initial={open.initial} lockedCategory={lockedCategory} />
       ) : null}
       {open?.kind === "workOrder" && open.quotation ? (
         <WorkOrderDialog quotation={open.quotation} readOnly={readOnly} onClose={() => setOpen(null)} />

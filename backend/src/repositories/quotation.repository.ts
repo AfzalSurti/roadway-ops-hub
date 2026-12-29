@@ -8,8 +8,8 @@ const include = {
 export type QuotationRecord = Prisma.QuotationGetPayload<{ include: typeof include }>;
 
 export const quotationRepository = {
-  findMany(direction?: QuotationDirection) {
-    return prisma.quotation.findMany({ where: { direction }, include, orderBy: [{ quotationDate: "desc" }, { createdAt: "desc" }] });
+  findMany(direction?: QuotationDirection, workCategory?: string) {
+    return prisma.quotation.findMany({ where: { direction, workCategory }, include, orderBy: [{ quotationDate: "desc" }, { createdAt: "desc" }] });
   },
   findById(id: string) {
     return prisma.quotation.findUnique({ where: { id }, include });

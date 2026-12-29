@@ -50,7 +50,8 @@ export const authService = {
         email: user.email,
         role: user.role,
         username: user.username,
-        mustChangePassword: user.mustChangePassword
+        mustChangePassword: user.mustChangePassword,
+        quotationCategory: user.quotationCategory
       }
     };
   },
