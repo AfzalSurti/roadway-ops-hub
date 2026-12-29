@@ -3,7 +3,7 @@ import autoTable, { type RowInput } from "jspdf-autotable";
 import nameImage from "@/assets/gdr-letterhead-name.jpg";
 import footerImage from "@/assets/gdr-letterhead-footer.jpg";
 import type { QuotationItem, QuotationPaymentStage, QuotationScopeSection } from "@/lib/domain";
-import { formatDay, formatRs, gstOf, quotationCompany, round2, stageAmount, subjectOf } from "@/lib/quotation";
+import { formatDay, formatRs, gstOf, quotationCompany, round2, stageAmount, STANDARD_CONTACTS, subjectOf } from "@/lib/quotation";
 import { amountInWords } from "@/lib/ra-bill-pdf";
 
 const LEFT = 15;
@@ -210,8 +210,11 @@ export function buildQuotationPdf(q: QuotationItem, letterhead: Letterhead) {
   letter.scope(q.scope);
   letter.heading("Consultancy Fees :");
   letter.fees(q.fees);
+  const roman = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
+  (q.terms.notes ?? []).forEach((note, i) => letter.text(`${i === 0 ? "Note: " : ""}(${roman[i] ?? i + 1}) ${note}`, { bold: true }));
   letter.heading("Terms & Conditions :");
-  letter.section("Taxes", [`GST @ ${q.gstPercent}% will be applicable extra. The above stated rates are exclusive of taxes.`]);
+  // Older quotations have no taxes of their own.
+  letter.section("Taxes", q.terms.taxes ?? [`GST @ ${q.gstPercent}% will be applicable extra. The above stated rates are exclusive of taxes.`]);
   letter.section("Validity", q.terms.validity);
   letter.section("Payment Terms", [
     `Payment shall be made by DD / cheque in the name of "${company.payee}" payable at Vadodara, Gujarat.`,
@@ -223,7 +226,8 @@ export function buildQuotationPdf(q: QuotationItem, letterhead: Letterhead) {
   letter.section("Exclusion", q.terms.exclusions);
   letter.space(3);
   letter.room(46);
-  letter.text("In case of any query kindly contact: Mr Nirav Darji (8238098214), Mr Krunal Patel (9662529202), E-mail: gthpmc@gmail.com");
+  const contacts = q.terms.contacts ?? STANDARD_CONTACTS;
+  if (contacts.length) letter.text(`In case of any query kindly contact: ${contacts.join(", ")}`);
   letter.text("Thanking you,");
   letter.text(`For ${company.label}`, { bold: true });
   letter.space(16);

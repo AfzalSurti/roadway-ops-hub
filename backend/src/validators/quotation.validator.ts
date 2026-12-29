@@ -13,7 +13,11 @@ const terms = z.object({
   payment: z.array(z.object({ description: text(1000).min(1), unit: z.enum(["PERCENT", "LS"]), value: amount })).max(50),
   timeFrame: lines,
   inclusions: lines,
-  exclusions: lines
+  exclusions: lines,
+  /** Our quotation only: taxes, a note under the fees, and whom to contact */
+  taxes: lines.optional(),
+  notes: lines.optional(),
+  contacts: lines.optional()
 });
 
 const url = text(1000).nullable().optional();

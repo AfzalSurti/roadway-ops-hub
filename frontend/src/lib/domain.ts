@@ -1326,6 +1326,12 @@ export type QuotationTerms = {
   timeFrame: string[];
   inclusions: string[];
   exclusions: string[];
+  /** Our quotation only; left out in older ones, which print the standard text. */
+  taxes?: string[];
+  /** Printed under the fees, e.g. the performance bonus */
+  notes?: string[];
+  /** "In case of any query kindly contact" */
+  contacts?: string[];
 };
 
 export type QuotationWorkOrderPayload = {
@@ -1382,6 +1388,8 @@ export type QuotationItem = QuotationPayload & {
   /** Sum of the fees, before GST */
   amount: number;
   workOrder?: QuotationWorkOrderItem | null;
+  /** The Detailed Design estimate it was made from */
+  designEstimate?: { id: string } | null;
 };
 
 /** The standard quotation of a service, read from the uploaded file. */

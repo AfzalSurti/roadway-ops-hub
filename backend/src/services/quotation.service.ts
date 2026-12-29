@@ -152,9 +152,12 @@ export const quotationService = {
     checkCategory(category, input.workCategory);
     await this.checkQuotationNo(input);
     const created = await quotationRepository.create(toData(input));
-    // Made from a Detailed Design estimate: the estimate now points to its quotation.
+    // Made from a Detailed Design estimate: the estimate now points to its quotation, and takes its fee.
     if (input.designEstimateId) {
-      await prisma.designEstimate.updateMany({ where: { id: input.designEstimateId, quotationId: null }, data: { quotationId: created.id } });
+      await prisma.designEstimate.updateMany({
+        where: { id: input.designEstimateId, quotationId: null },
+        data: { quotationId: created.id, quotedFee: input.fees[0].amount }
+      });
     }
     return created;
   },
@@ -165,7 +168,12 @@ export const quotationService = {
     if (input.direction !== quotation.direction) throw badRequest("The kind of quotation cannot be changed");
     await this.checkQuotationNo(input, id);
     // Once there is a work order the quotation stays won.
-    return quotationRepository.update(id, { ...toData(input), status: quotation.workOrder ? "WON" : input.status });
+    const updated = await quotationRepository.update(id, { ...toData(input), status: quotation.workOrder ? "WON" : input.status });
+    // The first fee is the fee of the Detailed Design estimate it was made from.
+    if (updated.designEstimate) {
+      await prisma.designEstimate.update({ where: { id: updated.designEstimate.id }, data: { quotedFee: input.fees[0].amount } });
+    }
+    return updated;
   },
 
   async remove(id: string, category: string | null = null) {

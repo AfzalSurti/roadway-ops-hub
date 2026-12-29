@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { designEstimateSchema } from "../../../backend/src/validators/quotation.validator";
+import { designEstimateSchema, quotationSchema } from "../../../backend/src/validators/quotation.validator";
 import { DesignEstimateDialog } from "@/components/quotation/DesignEstimateDialog";
+import { QuotationFormDialog } from "@/components/quotation/QuotationFormDialog";
+import { DD_TERMS, STANDARD_CONTACTS, STANDARD_TAXES } from "@/lib/quotation";
 import { api } from "@/lib/api";
 import { computeEstimate, defaultEstimateData, type DesignEstimateData, type DesignEstimateItem } from "@/lib/design-estimate";
 
@@ -79,4 +81,39 @@ it("saves the project details and rates, and quotes the estimate until a fee is 
   expect(payload.quotedFee).toBe(1870000);
   expect(payload.data.perKm[0]).toEqual({ label: "Survey", rate: 30000 });
   await waitFor(() => expect(onMakeQuotation).toHaveBeenCalledWith(expect.objectContaining({ id: "d1", quotedFee: 1870000 })));
+});
+
+it("makes the quotation with the estimate's fee and all the standard terms, ready to change", async () => {
+  vi.spyOn(api, "getQuotationTenderBids").mockResolvedValue([]);
+  vi.spyOn(api, "getNextQuotationNumber").mockResolvedValue({ number: "GDR/P/DD/2026-27/10" } as Awaited<ReturnType<typeof api.getNextQuotationNumber>>);
+  vi.spyOn(api, "getQuotationFormats").mockResolvedValue([]);
+  const save = vi.spyOn(api, "saveQuotation").mockResolvedValue({} as Awaited<ReturnType<typeof api.saveQuotation>>);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <QuotationFormDialog
+        direction="OUTGOING"
+        quotation={null}
+        onClose={() => {}}
+        lockedCategory="DD"
+        initial={{ workCategory: "DD", nameOfWork: "Kekri to Deoli", partyName: "Heera Ram Godara", fees: [{ description: "", amount: 11200000 }], designEstimateId: "e1" }}
+      />
+    </QueryClientProvider>
+  );
+
+  // The terms show at once, filled from the DDCS quotation.
+  expect(screen.getByText(/The amount is the fee of the Detailed Design estimate/)).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Taxes" })).toHaveValue(STANDARD_TAXES.join("\n"));
+  expect((screen.getByRole("textbox", { name: "Note (printed under the fees)" }) as HTMLTextAreaElement).value).toMatch(/Performance Bonus/);
+  expect((screen.getByRole("textbox", { name: "Inclusion" }) as HTMLTextAreaElement).value).toMatch(/Proof and Safety/);
+  expect(screen.getByText("Stages add up to the full amount")).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("textbox", { name: "Taxes" }), { target: { value: "GST @ 18% extra." } });
+
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Quotation No." })).toHaveValue("GDR/P/DD/2026-27/10"));
+  fireEvent.click(screen.getByRole("button", { name: /Save Quotation/ }));
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  const payload = save.mock.calls[0][1];
+  expect(payload).toMatchObject({ designEstimateId: "e1", fees: [{ amount: 11200000 }] });
+  expect(payload.terms).toMatchObject({ taxes: ["GST @ 18% extra."], notes: DD_TERMS.notes, contacts: STANDARD_CONTACTS });
+  expect(payload.terms.payment.map((s) => s.value)).toEqual([20, 15, 15, 10, 10, 20, 5, 5]);
+  expect(quotationSchema.safeParse(payload).success).toBe(true);
 });

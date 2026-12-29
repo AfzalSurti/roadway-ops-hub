@@ -141,7 +141,10 @@ it("passes a changed work order on to the project, and leaves the project alone 
 it("prints the quotation and the vendor's work order letter", () => {
   const quotation = pdfText(buildQuotationPdf(tuljapur, letterhead));
   expect(quotation).toContain("Qtn No.: GDR/P/DD/26-27/12");
-  expect(quotation).toContain("20% of contract value as advance along with P.O.");
+  expect(quotation).toContain("20% of contract value as advance shall be paid along with P.O.");
+  expect(quotation).toContain("GDR will be eligible");
+  expect(quotation).toContain("GST will be applicable.");
+  expect(quotation).toContain("In case of any query kindly contact: Mr Nirav Darji");
   const letter = pdfText(buildVendorWorkOrderPdf(vendorQuotation, letterhead));
   expect(letter).toContain("No.: GDR/WO/DD/26-27/01");
   expect(letter).toContain("M/s Test Survey Agency");

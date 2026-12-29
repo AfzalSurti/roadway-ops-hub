@@ -12,11 +12,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { api } from "@/lib/api";
 import { resolveAttachmentUrl } from "@/lib/attachments";
 import { CLIENT_OPTIONS, WORK_CATEGORY_OPTIONS, type QuotationDirection, type QuotationItem, type QuotationPayload, type QuotationStatus } from "@/lib/domain";
-import { DD_SCOPE, DD_TERMS, emptyQuotation, feesTotal, formatRs, gstOf, isDetailedDesign, QUOTATION_COMPANIES, statusLabel, subjectOf } from "@/lib/quotation";
+import { DD_SCOPE, DD_TERMS, emptyQuotation, feesTotal, formatRs, gstOf, isDetailedDesign, QUOTATION_COMPANIES, STANDARD_CONTACTS, STANDARD_TAXES, statusLabel, subjectOf } from "@/lib/quotation";
 
 function toForm(q: QuotationItem): QuotationPayload {
-  const { id: _id, amount: _amount, workOrder: _workOrder, ...rest } = q;
-  return { ...rest, quotationDate: q.quotationDate.slice(0, 10) };
+  const { id: _id, amount: _amount, workOrder: _workOrder, designEstimate, ...rest } = q;
+  return { ...rest, quotationDate: q.quotationDate.slice(0, 10), designEstimateId: designEstimate?.id ?? null };
 }
 
 export function QuotationFormDialog({ direction, quotation, readOnly = false, onClose, initial, lockedCategory }: {
@@ -52,7 +52,7 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
   const usesStandard = ours && !readOnly;
   const { data: formats } = useQuery({ queryKey: ["quotation-formats"], queryFn: () => api.getQuotationFormats(), enabled: usesStandard });
   const format = formats?.find((f) => f.workCategory === form.workCategory);
-  const standard = useMemo(() => ({ scope: format?.scope ?? DD_SCOPE, terms: format?.terms ?? DD_TERMS }), [format]);
+  const standard = useMemo(() => ({ scope: format?.scope ?? DD_SCOPE, terms: format ? { taxes: STANDARD_TAXES, contacts: STANDARD_CONTACTS, ...format.terms } : DD_TERMS }), [format]);
   // What was last filled in by itself; null for a saved quotation, which is never changed by itself.
   const [filled, setFilled] = useState(quotation ? null : { scope: form.scope, terms: form.terms });
   useEffect(() => {
@@ -63,7 +63,8 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
   }, [usesStandard, standard, filled, form.scope, form.terms]);
   const hasStandard = JSON.stringify([form.scope, form.terms]) === JSON.stringify([standard.scope, standard.terms]);
 
-  const [showAll, setShowAll] = useState(readOnly);
+  // Made from an estimate: the terms show at once, to be checked for the project.
+  const [showAll, setShowAll] = useState(readOnly || Boolean(initial?.designEstimateId));
   const [tried, setTried] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -99,6 +100,7 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
     onSuccess: () => {
       toast.success("Quotation saved");
       void queryClient.invalidateQueries({ queryKey: ["quotations"] });
+      void queryClient.invalidateQueries({ queryKey: ["design-estimates"] });
       void queryClient.invalidateQueries({ queryKey: ["next-quotation-number"] });
       onClose();
     },
@@ -199,6 +201,9 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
               GST {form.gstPercent}% ₹ {formatRs(gst)} · <strong>Total ₹ {formatRs(amount + gst)}</strong>
               {form.fees.length > 1 ? <span className="text-muted-foreground"> · {form.fees.length} fees, change them in More details</span> : null}
             </p>
+            {form.designEstimateId ? (
+              <p className="text-sm text-muted-foreground">The amount is the fee of the Detailed Design estimate. The two stay the same: a change in one also changes the other.</p>
+            ) : null}
             {usesStandard && formats ? (
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 {format ? (
@@ -313,7 +318,7 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
           </Section>
 
           <Section title="Terms & Conditions">
-            <TermsEditor value={form.terms} validityLabel={ours ? "Validity" : "Other Terms"} onChange={(terms) => set({ terms })} />
+            <TermsEditor value={form.terms} validityLabel={ours ? "Validity" : "Other Terms"} ours={ours} onChange={(terms) => set({ terms })} />
           </Section>
 
           <Section title="Remarks">

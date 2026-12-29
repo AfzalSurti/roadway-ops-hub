@@ -2,7 +2,8 @@ import type { Prisma, QuotationDirection } from "@prisma/client";
 import { prisma } from "../prisma/client.js";
 
 const include = {
-  workOrder: { include: { linkedProject: { select: { id: true, name: true, projectNumber: true } } } }
+  workOrder: { include: { linkedProject: { select: { id: true, name: true, projectNumber: true } } } },
+  designEstimate: { select: { id: true } }
 } satisfies Prisma.QuotationInclude;
 
 export type QuotationRecord = Prisma.QuotationGetPayload<{ include: typeof include }>;

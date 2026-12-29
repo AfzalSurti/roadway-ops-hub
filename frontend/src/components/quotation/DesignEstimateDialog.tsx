@@ -84,7 +84,11 @@ export function DesignEstimateDialog({
 
   const save = useMutation({
     mutationFn: () => api.saveDesignEstimate(estimate?.id ?? null, { ...form, nameOfWork: form.nameOfWork.trim(), estimatedAmount: figures.amount, quotedFee: fee }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["design-estimates"] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["design-estimates"] });
+      // Its quotation took the new fee.
+      void queryClient.invalidateQueries({ queryKey: ["quotations"] });
+    },
     onError: (error) => toast.error(error.message)
   });
 
@@ -350,6 +354,11 @@ export function DesignEstimateDialog({
                   </Button>
                 ) : null}
               </div>
+              {estimate?.quotation ? (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Quotation {estimate.quotation.quotationNo} is made from this estimate: saving changes its fee to ₹{formatRs(fee)} too.
+                </p>
+              ) : null}
             </Section>
           </div>
         )}

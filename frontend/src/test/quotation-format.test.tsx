@@ -47,7 +47,9 @@ const EXPECTED = {
     { title: "Topography Survey", items: ["Chaining of the road.", "Levels by Auto Level."] }
   ],
   terms: {
-    validity: ["Bonus as agreed.", "Rates are valid for 30 days.", "Late payment carries interest."],
+    notes: ["Bonus as agreed."],
+    taxes: ["GST will be applicable."],
+    validity: ["Rates are valid for 30 days.", "Late payment carries interest."],
     payment: [
       { unit: "PERCENT", value: 40, description: "as advance." },
       { unit: "PERCENT", value: 60, description: "upon submission." }

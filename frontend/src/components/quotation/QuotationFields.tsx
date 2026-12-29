@@ -103,7 +103,8 @@ export const cleanTerms = (terms: QuotationTerms): QuotationTerms => ({
   payment: terms.payment.filter((s) => s.description.trim() || s.value),
   timeFrame: cleanLines(terms.timeFrame),
   inclusions: cleanLines(terms.inclusions),
-  exclusions: cleanLines(terms.exclusions)
+  exclusions: cleanLines(terms.exclusions),
+  ...(["taxes", "notes", "contacts"] as const).reduce((extra, key) => (terms[key] ? { ...extra, [key]: cleanLines(terms[key]) } : extra), {})
 });
 
 export function ScopeEditor({ value, onChange }: { value: QuotationScopeSection[]; onChange: (value: QuotationScopeSection[]) => void }) {
@@ -180,18 +181,22 @@ export function PaymentEditor({ value, amount, onChange }: { value: QuotationPay
   );
 }
 
-export function TermsEditor({ value, validityLabel, onChange }: { value: QuotationTerms; validityLabel: string; onChange: (value: QuotationTerms) => void }) {
-  const fields = [
+/** @param ours our quotation to a client, which also prints taxes, a note and the contact persons */
+export function TermsEditor({ value, validityLabel, ours, onChange }: { value: QuotationTerms; validityLabel: string; ours?: boolean; onChange: (value: QuotationTerms) => void }) {
+  type TermsField = [Exclude<keyof QuotationTerms, "payment">, string];
+  const fields: TermsField[] = [
+    ...(ours ? [["taxes", "Taxes"] as TermsField] : []),
     ["validity", validityLabel],
     ["timeFrame", "Time Frame"],
     ["inclusions", "Inclusion"],
-    ["exclusions", "Exclusion"]
-  ] as const;
+    ["exclusions", "Exclusion"],
+    ...(ours ? [["notes", "Note (printed under the fees)"], ["contacts", "In case of any query kindly contact"]] as TermsField[] : [])
+  ];
   return (
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
       {fields.map(([key, label]) => (
         <Field key={key} label={label}>
-          <LinesInput label={label} value={value[key]} onChange={(lines) => onChange({ ...value, [key]: lines })} />
+          <LinesInput label={label} value={value[key] ?? []} onChange={(lines) => onChange({ ...value, [key]: lines })} />
         </Field>
       ))}
     </div>

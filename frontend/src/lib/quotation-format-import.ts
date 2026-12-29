@@ -7,17 +7,18 @@ type Part = "scope" | "skip" | keyof QuotationTerms;
 
 const clean = (value: string) => value.replace(/\s+/g, " ").trim();
 
-/** The headings of our quotations and what stands under each. "skip": printed by the app itself (fees, GST). */
+/** The headings of our quotations and what stands under each. "skip": printed by the app itself (fees). */
 const HEADINGS: Array<[RegExp, Part]> = [
   [/^(detailed )?scope of (the )?(services?|works?)$/i, "scope"],
   [/^((consultancy|professional|our) )?(fees?|charges)( structure| details)?$/i, "skip"],
-  [/^(gst|tax(es)?)$/i, "skip"],
+  [/^(gst|tax(es)?)$/i, "taxes"],
   [/^payment( terms?| schedule| stages)?( (&|and) conditions?)?$|^terms of payment$/i, "payment"],
   [/^time ?-?(frame|schedule|period|line|limit)$|^completion (period|time)$|^duration$/i, "timeFrame"],
   [/^inclusions?$/i, "inclusions"],
   [/^exclusions?$/i, "exclusions"],
-  // General conditions and notes have no place of their own; they are printed with the validity.
-  [/^((offer|quotation|price) )?validity( period)?$|^notes?$|^(general )?terms? ?(&|and)? ?conditions?$/i, "validity"]
+  [/^notes?$/i, "notes"],
+  // General conditions have no place of their own; they are printed with the validity.
+  [/^((offer|quotation|price) )?validity( period)?$|^(general )?terms? ?(&|and)? ?conditions?$/i, "validity"]
 ];
 const CLOSING = /^(in case of any query|for any query|thank(ing)? you|yours (faithfully|truly|sincerely)|\(?authori[sz]ed signatory)/i;
 
@@ -61,7 +62,9 @@ const PRINTED = /jurisdiction|(\bdd\b|cheque|neft|rtgs).*(name of|favou?r of|pay
 /** @param wraps an unmarked line goes on from the line above it (a PDF has no paragraphs) */
 export function parseQuotationRows(rows: Row[], wraps = false): { scope: QuotationScopeSection[]; terms: QuotationTerms } {
   const scope: QuotationScopeSection[] = [];
-  const lines: Record<keyof QuotationTerms, string[]> = { validity: [], payment: [], timeFrame: [], inclusions: [], exclusions: [] };
+  const lines: Required<Record<keyof QuotationTerms, string[]>> = {
+    validity: [], payment: [], timeFrame: [], inclusions: [], exclusions: [], taxes: [], notes: [], contacts: []
+  };
   let part: Part = "skip";
 
   const addScope = (marker: string, text: string) => {
@@ -103,9 +106,12 @@ export function parseQuotationRows(rows: Row[], wraps = false): { scope: Quotati
     // Such as interest on late payment.
     else if (!PRINTED.test(line)) validity.push(line);
   }
+  // Taxes, a note or contacts only when the file has them; otherwise the standard ones are printed.
+  const { taxes, notes, contacts, ...rest } = lines;
+  const extras = Object.fromEntries(Object.entries({ taxes, notes, contacts }).filter(([, list]) => list.length));
   return {
     scope: scope.map((s) => ({ ...s, title: s.title.replace(/[\s:]+$/, "") })),
-    terms: { ...lines, validity: validity.filter((line) => !PRINTED.test(line)), payment }
+    terms: { ...rest, ...extras, validity: validity.filter((line) => !PRINTED.test(line)), payment }
   };
 }
 

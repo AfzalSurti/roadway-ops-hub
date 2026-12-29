@@ -23,7 +23,17 @@ export const designEstimateService = {
 
   async update(id: string, input: DesignEstimateInput, category: string | null) {
     checkCategory(category);
-    if (!(await prisma.designEstimate.findUnique({ where: { id }, select: { id: true } }))) throw notFound("Estimate not found");
+    const old = await prisma.designEstimate.findUnique({ where: { id }, select: { quotation: { select: { id: true, fees: true } } } });
+    if (!old) throw notFound("Estimate not found");
+    if (old.quotation) {
+      // Its quotation keeps the same fee: the first fee line is the estimate's.
+      const fees = old.quotation.fees as Array<{ description: string; amount: number }>;
+      const synced = fees.length ? [{ ...fees[0], amount: input.quotedFee }, ...fees.slice(1)] : [{ description: "", amount: input.quotedFee }];
+      await prisma.quotation.update({
+        where: { id: old.quotation.id },
+        data: { fees: synced, amount: synced.reduce((sum, fee) => sum + fee.amount, 0) }
+      });
+    }
     return prisma.designEstimate.update({ where: { id }, data: input, include });
   },
 

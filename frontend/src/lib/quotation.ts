@@ -36,7 +36,7 @@ export const DD_SCOPE: QuotationScopeSection[] = [
   {
     title: "Geotechnical Investigation",
     items: [
-      "Collecting soil samples by method of trial pit for crust design at 1 Km interval from road side.",
+      "Collecting soil samples by method of trial pit for crust design at 2 Km interval from road side.",
       "Conducting necessary testing of soil samples to ascertain CBR and other properties.",
       "Borehole Investigation upto required depth for exploration of subsoil strata, conducting tests to ascertain required soil properties."
     ]
@@ -73,37 +73,45 @@ export const DD_SCOPE: QuotationScopeSection[] = [
 
 const stage = (value: number, description: string): QuotationPaymentStage => ({ unit: "PERCENT", value, description });
 
+/** Taxes and contacts of our letter, for a quotation or format that has none of its own. */
+export const STANDARD_TAXES = ["GST will be applicable. The above stated rates are exclusive of taxes."];
+export const STANDARD_CONTACTS = ["Mr Nirav Darji (8238098214)", "Mr Krunal Patel (9662529202)", "E-mail: gthpmc@gmail.com"];
+
+/** The terms of the Detailed Design quotation (DDCS Quotation R1). */
 export const DD_TERMS: QuotationTerms = {
+  taxes: STANDARD_TAXES,
+  notes: ["GDR will be eligible for Performance Bonus which is mutually decided by both the parties."],
   validity: [
     "Validity of above rates are for 30 days only.",
     "Above rates are for given length only, in case of variance rates will be revised accordingly.",
-    "Due to any reason if changes / delay in mobilization takes place in such case initial mobilization has to be paid and for remobilization the charges will be paid separately.",
-    "We will be eligible for Performance Bonus which is mutually decided by both the parties."
+    "Due to any reason if changes / delay in mobilization takes place in such case initial mobilization has to be paid and for remobilization the charges will be paid separately."
   ],
   payment: [
-    stage(20, "as advance along with P.O."),
+    stage(20, "as advance shall be paid along with P.O."),
     stage(15, "upon completion of Topography Survey."),
     stage(15, "upon completion of Geotechnical Investigation work."),
     stage(10, "upon submission of Highway Design (Pavement Design and Plan Profile Drawings)."),
     stage(10, "upon submission of design & drawing of culverts."),
-    stage(10, "upon submission of design and drawings of VUP."),
-    stage(10, "upon submission of design and drawings of minor bridges."),
-    stage(10, "upon submission of other miscellaneous drawings.")
+    stage(20, "upon submission of design and drawings of VUP and Major and Minor Bridges."),
+    stage(5, "upon submission of other miscellaneous drawings."),
+    stage(5, "upon submission of As Built drawings.")
   ],
-  timeFrame: ["We will start the work within 15 days of receiving the work order along with the advance payment."],
+  timeFrame: ["We will start the work within 15 days of receiving the work order and advance payment."],
   inclusions: [
     "All the machinery and manpower required to execute the work.",
     "Above rate includes first 3 visit of the engineer-in-charge to attend 3 meeting called by the client/authority. Beyond 3 meetings, charges for travelling, lodging and boarding of our engineer-in-charge shall be borne by the Client.",
-    "All Engineering Design related to Schedule B and C of this contract."
+    "All Engineering Design related to Schedule B and C of this contract.",
+    "Above rate is inclusive of Proof and Safety consultancy services.",
+    "Proof and Safety consultant will be offered only from our associated firms. If Authority or Contractor prefer other than our associates, fees of the same shall be born by contractor without reduction in our fees as agreed."
   ],
   exclusions: [
-    "The quoted rate is exclusive of Design of RS / RE Wall.",
     "Clearance of test location with land title & Proper approaches up to test location.",
     "Safety of equipment / tools / tackles at project site.",
     "Arrangement of power (electricity) at project site.",
     "Lodging & Boarding of all field staff will be arranged by the client.",
-    "In case you require visit of our engineer at site / your office then our charges will be : 10,000/- towards consultation on per day basis. To & Fro by air / AC Train / AC Taxi, pickup & drop, lodging & boarding will be provided by you during design & approval stage."
-  ]
+    "In case of site/office visit requirements by our engineers, consultation charge of 10,000/- on per day basis shall be applicable. Travel arrangements, accommodation and boarding shall be provided by you during design & approval stage."
+  ],
+  contacts: STANDARD_CONTACTS
 };
 
 export const EMPTY_TERMS: QuotationTerms = { validity: [], payment: [], timeFrame: [], inclusions: [], exclusions: [] };

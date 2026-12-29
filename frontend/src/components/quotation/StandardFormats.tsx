@@ -152,7 +152,7 @@ function FormatDialog({ service, format, onClose }: { service: Service; format?:
           <Section title="Payment Terms">
             <PaymentEditor value={form.terms.payment} onChange={(payment) => setForm((prev) => ({ ...prev, terms: { ...prev.terms, payment } }))} />
           </Section>
-          <Section title="Terms & Conditions"><TermsEditor value={form.terms} validityLabel="Validity" onChange={(terms) => setForm((prev) => ({ ...prev, terms }))} /></Section>
+          <Section title="Terms & Conditions"><TermsEditor value={form.terms} validityLabel="Validity" ours onChange={(terms) => setForm((prev) => ({ ...prev, terms }))} /></Section>
         </div>
         <div className="flex justify-end gap-2 border-t border-border/40 px-5 py-3">
           <Button variant="outline" onClick={onClose}>Cancel</Button>
