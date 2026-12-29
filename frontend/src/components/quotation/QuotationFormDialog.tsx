@@ -12,7 +12,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { api } from "@/lib/api";
 import { resolveAttachmentUrl } from "@/lib/attachments";
 import { CLIENT_OPTIONS, WORK_CATEGORY_OPTIONS, type QuotationDirection, type QuotationItem, type QuotationPayload, type QuotationStatus } from "@/lib/domain";
-import { QUOTATION_SAMPLES } from "@/lib/quotation-samples";
 import { DD_SCOPE, DD_TERMS, emptyQuotation, feesTotal, formatRs, gstOf, isDetailedDesign, QUOTATION_COMPANIES, statusLabel, subjectOf } from "@/lib/quotation";
 
 function toForm(q: QuotationItem): QuotationPayload {
@@ -145,14 +144,6 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
         {/* The div scrolls: browsers do not scroll a fieldset inside a flex box. */}
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-5">
         <fieldset disabled={readOnly} className="min-w-0 space-y-4">
-          {!quotation ? (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-muted-foreground">Just trying? Fill with a sample:</span>
-              {QUOTATION_SAMPLES.filter((s) => s.data.direction === direction).map((s) => (
-                <Button key={s.label} type="button" size="sm" variant="outline" onClick={() => setForm(s.data)}>{s.label}</Button>
-              ))}
-            </div>
-          ) : null}
           <Section title="Main details">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {!readOnly ? (
