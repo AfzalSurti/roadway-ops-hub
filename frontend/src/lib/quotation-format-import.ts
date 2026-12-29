@@ -62,7 +62,8 @@ const PRINTED = /jurisdiction|(\bdd\b|cheque|neft|rtgs).*(name of|favou?r of|pay
 /** @param wraps an unmarked line goes on from the line above it (a PDF has no paragraphs) */
 export function parseQuotationRows(rows: Row[], wraps = false): { scope: QuotationScopeSection[]; terms: QuotationTerms } {
   const scope: QuotationScopeSection[] = [];
-  const lines: Required<Record<keyof QuotationTerms, string[]>> = {
+  // Payment lines that are not stages go with the validity, as before.
+  const lines: Required<Record<Exclude<keyof QuotationTerms, "paymentNotes">, string[]>> = {
     validity: [], payment: [], timeFrame: [], inclusions: [], exclusions: [], taxes: [], notes: [], contacts: []
   };
   let part: Part = "skip";

@@ -104,7 +104,7 @@ export const cleanTerms = (terms: QuotationTerms): QuotationTerms => ({
   timeFrame: cleanLines(terms.timeFrame),
   inclusions: cleanLines(terms.inclusions),
   exclusions: cleanLines(terms.exclusions),
-  ...(["taxes", "notes", "contacts"] as const).reduce((extra, key) => (terms[key] ? { ...extra, [key]: cleanLines(terms[key]) } : extra), {})
+  ...(["taxes", "paymentNotes", "notes", "contacts"] as const).reduce((extra, key) => (terms[key] ? { ...extra, [key]: cleanLines(terms[key]) } : extra), {})
 });
 
 export function ScopeEditor({ value, onChange }: { value: QuotationScopeSection[]; onChange: (value: QuotationScopeSection[]) => void }) {
@@ -187,6 +187,7 @@ export function TermsEditor({ value, validityLabel, ours, onChange }: { value: Q
   const fields: TermsField[] = [
     ...(ours ? [["taxes", "Taxes"] as TermsField] : []),
     ["validity", validityLabel],
+    ...(ours ? [["paymentNotes", "Payment Terms: other lines, after the stages"] as TermsField] : []),
     ["timeFrame", "Time Frame"],
     ["inclusions", "Inclusion"],
     ["exclusions", "Exclusion"],

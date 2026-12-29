@@ -1,4 +1,4 @@
-import type { QuotationDirection, QuotationItem, QuotationPaymentStage, QuotationPayload, QuotationScopeSection, QuotationStatus, QuotationTerms } from "@/lib/domain";
+import type { QuotationDirection, QuotationFee, QuotationItem, QuotationPaymentStage, QuotationPayload, QuotationScopeSection, QuotationStatus, QuotationTerms } from "@/lib/domain";
 import { WORK_CATEGORY_OPTIONS } from "@/lib/domain";
 
 export const QUOTATION_COMPANIES = [
@@ -116,21 +116,220 @@ export const DD_TERMS: QuotationTerms = {
 
 export const EMPTY_TERMS: QuotationTerms = { validity: [], payment: [], timeFrame: [], inclusions: [], exclusions: [] };
 
+/** A test of a Field Highway Testing quotation, with its wording, unit and usual rate from the past quotations. */
+export type FieldTest = { key: string; name: string; description: string; unit: string; rate: number; inclusions?: string[]; exclusions?: string[] };
+
+export const FH_TESTS: FieldTest[] = [
+  {
+    key: "MOB",
+    name: "Mobilization & demobilization",
+    description: "Mobilization and demobilization of tools / equipment and personnel required to execute the job including lodging and boarding expenses.",
+    unit: "Job",
+    rate: 100000
+  },
+  {
+    key: "NSV",
+    name: "Network Survey Vehicle",
+    description: "Pavement Condition Survey using Multifunctional Network Survey Vehicle (NSV) mounted with equipment such as high-resolution digital cameras for ROW and Pavement, High accuracy DGPS Receiver and in Vehicle data processing software measure pavement surface properties as per IRC specification.",
+    unit: "Lane Km",
+    rate: 5000,
+    inclusions: ["Network Survey Vehicle equipment."],
+    exclusions: ["Provide surveillance / pilot vehicle."]
+  },
+  {
+    key: "FWD",
+    name: "Falling Weight Deflectometer",
+    description: "Carrying out Pavement Evaluation on Existing Road using Falling Weight Deflectometer as per the IRC-115: 2014 recommendations.",
+    unit: "Point",
+    rate: 1800,
+    inclusions: ["Falling Weight Deflectometer."],
+    exclusions: ["Existing crust thickness km wise should be provided by client.", "One survey vehicle should be provided during FWD test."]
+  },
+  {
+    key: "PIT",
+    name: "Trial Pit Survey for crust thickness",
+    description: "Test pits at interface of Existing Pavement (EGL) and Shoulder up to subgrade level at every 500 m of the carriageway for measurement of thickness of each Pavement Crust / Layer.",
+    unit: "Pit",
+    rate: 10000,
+    exclusions: ["Provide excavation equipment for trial pit survey."]
+  },
+  {
+    key: "SOIL",
+    name: "Soil Sample Survey",
+    description: "Collection of soil samples and evaluation of physical properties of the soil samples in laboratory as per IS:2720.",
+    unit: "Sample",
+    rate: 0
+  },
+  {
+    key: "TVC",
+    name: "Traffic Counting Survey",
+    description: "Classified Traffic Volume Count by videography of traffic passing from Traffic Count Post (one location only) for 7 days using 2 Nos. surveillance cameras.",
+    unit: "Location",
+    rate: 260000,
+    inclusions: ["Surveillance cameras for videography of the traffic survey."],
+    exclusions: ["Provide 24x7 electricity for the camera recording purpose."]
+  },
+  {
+    key: "TMC",
+    name: "Turning Movement Count Survey",
+    description: "Turning Movement Count survey at intersection by videography, classifying the vehicles by their direction of movement.",
+    unit: "Junction",
+    rate: 0,
+    inclusions: ["Surveillance cameras for videography of the traffic survey."],
+    exclusions: ["Provide 24x7 electricity for the camera recording purpose."]
+  },
+  {
+    key: "AXLE",
+    name: "Axle Load Survey",
+    description: "Conducting Axle Load Survey using axle pads for 24 hours only at one location of project stretch.",
+    unit: "Location",
+    rate: 90000,
+    inclusions: ["Axle load pads for Axle Load Survey."]
+  },
+  {
+    key: "RETRO",
+    name: "Retro Reflectivity Survey",
+    description: "Conducting test of Reflectivity of Road signages & Road Markings, Legends, Symbols, Pedestrian crossing markings etc. installed / painted on project highway using Retroreflectometer as per IRC-67: 2012 & IRC-35: 2015.",
+    unit: "Km",
+    rate: 0,
+    inclusions: ["Retroreflectometer."]
+  },
+  {
+    key: "BLT",
+    name: "Bridge Load Test",
+    description: "Conducting Load Test as per IRC SP 51 & SP 37 for bridge by loading & unloading sequence with use of dial gauge / prism for measuring settlement, elastic recovery, datum bars, magnetic stands, necessary packing, submission of proper analytical report with observation & recommendation.",
+    unit: "Structure",
+    rate: 45000,
+    exclusions: [
+      "Arrangement of loading by Kentledge (sand bags / concrete blocks / MS sections / standard trucks etc.) shall be provided by client including welding, levelling and support for main girder, loading and unloading, and labour required.",
+      "Arrangement of hydra / staging for fixing of dial gauge and white washing under the bridge will be in client scope.",
+      "Arrangement of electricity & water for overnight test.",
+      "Bridge Load Test locations should be given by Design Consultant as per structure details."
+    ]
+  },
+  {
+    key: "RH",
+    name: "Rebound Hammer Survey",
+    description: "Conducting Non-destructive test by Rebound Hammer as per IS 13311 (Part 2): 1992, rebound numbers converted into compressive strength. Unit rate consists of average of six readings.",
+    unit: "Point",
+    rate: 0,
+    inclusions: ["Rebound Hammer.", "Marking chalk & scrubbing stone for smooth finished concrete surface."],
+    exclusions: ["Preparation of proper scaffolding at height with safety.", "Arrangement of hydra for testing at height."]
+  },
+  {
+    key: "UPV",
+    name: "Ultrasonic Pulse Velocity Survey",
+    description: "Conducting Non-destructive test of concrete by Ultrasonic Pulse Velocity instrument as per IS 516 (Part 5 / Section 1): 2018 using 54 kHz / 25 kHz transducer, submitting proper analysis as per codal provision.",
+    unit: "Point",
+    rate: 0,
+    inclusions: ["Ultrasonic Pulse Velocity measuring equipment."],
+    exclusions: ["Preparation of proper scaffolding at height with safety.", "Arrangement of hydra for testing at height."]
+  },
+  {
+    key: "PCS",
+    name: "Pavement Condition Survey",
+    description: "Visual Pavement Condition Survey of the existing road recording cracking, ravelling, potholes, patching, rutting and edge breaking, with submission of report.",
+    unit: "Km",
+    rate: 30000,
+    inclusions: ["All equipment for visual pavement condition survey."]
+  },
+  {
+    key: "PD",
+    name: "Pavement Design",
+    description: "Submission of Pavement Design report as per codal provision.",
+    unit: "Job",
+    rate: 50000
+  },
+  {
+    key: "INV",
+    name: "Inventory Survey",
+    description: "Road Inventory Survey of the project stretch recording carriageway, shoulders, ROW, cross drainage structures, junctions, road furniture and utilities.",
+    unit: "Km",
+    rate: 0
+  },
+  {
+    key: "MBIU",
+    name: "Mobile Bridge Inspection Unit",
+    description: "Inspection of bridges using Mobile Bridge Inspection Unit (MBIU) covering the superstructure, bearings and substructure, with submission of inspection report.",
+    unit: "Bridge",
+    rate: 0,
+    inclusions: ["Mobile Bridge Inspection Unit."]
+  }
+];
+
+/** The terms of a Field Highway Testing quotation, as in the past FH quotations. */
+export const FH_TERMS: QuotationTerms = {
+  taxes: ["GST will be charged extra on above rates (prevailing 18%) from the date of quotation / invoice issued."],
+  validity: ["Validity of above rates are for 30 days only.", "Above rates are for given quantity only, in case of variations rates will be revised accordingly."],
+  payment: [
+    stage(50, "as advance shall be paid along with work order."),
+    stage(30, "shall be paid upon completion of field works."),
+    stage(20, "shall be paid on submission of report.")
+  ],
+  paymentNotes: [
+    "If the payment is delayed more than 10 days, interest will be charged at a rate of 1.2% on pro rata monthly basis.",
+    "With the enactment of the Micro, Small and Medium Enterprises Development (MSMED) Act 2006, the buyer is to make payment to the supplier on or before the date agreed on in writing or in case of no agreement, the buyer shall not exceed more than 45 days of the acceptance of the goods / services rendered. If fails to make payment within 45 days, will be liable to pay compound interest at three times of the bank rate notified by RBI.",
+    "We reserve the right to cease work if payments are not met as per condition."
+  ],
+  timeFrame: [
+    "We will mobilize our team within 15 days after getting firm work order along with advance payment.",
+    "The final report along with analysis and relevant conclusions shall be made available to the client within 15 days from the date of final completion of testing program subject to clearance of commercial issues.",
+    "We will not claim any bonus for early completion of work & hence no penalty shall be imposed on account of any delay.",
+    "Idle charges will be charged @ Rs. 10,000 per day in case our manpower & machinery lies idle."
+  ],
+  inclusions: ["All the machinery and manpower required to execute the work."],
+  exclusions: ["Clearance of test location & proper approaches up to test location."],
+  contacts: ["Mr. Nirav Darji (8238098214)", "Mr. Zulfikar Petiwala (8401599748)", "E-mail: infra@geogroup.in, pmc@geogroup.in"]
+};
+
+export const isFieldTesting = (workCategory: string) => workCategory === "FH";
+
+/** The built-in scope and terms of a service, used until a standard format is uploaded for it. */
+export const builtInStandard = (workCategory: string) =>
+  isFieldTesting(workCategory) ? { scope: [] as QuotationScopeSection[], terms: FH_TERMS } : { scope: DD_SCOPE, terms: DD_TERMS };
+
+export const testFee = (test: FieldTest): QuotationFee => ({ test: test.key, description: test.description, qty: 1, unit: test.unit, rate: test.rate, amount: test.rate });
+
+/**
+ * Ticks or unticks a test: its row goes in or out of the fees, and its own inclusion and exclusion lines
+ * go in or out of the terms (a line another ticked test also needs stays).
+ */
+export function toggleFieldTest(q: Pick<QuotationPayload, "fees" | "terms">, key: string, on: boolean): Pick<QuotationPayload, "fees" | "terms"> {
+  const test = FH_TESTS.find((t) => t.key === key);
+  if (!test) return q;
+  const order = (fee: QuotationFee) => FH_TESTS.findIndex((t) => t.key === fee.test);
+  const blank = (fee: QuotationFee) => !fee.test && !fee.description.trim() && !fee.amount;
+  const others = q.fees.filter((fee) => fee.test !== key && !blank(fee));
+  const fees = on
+    ? [...others.filter((f) => f.test), testFee(test)].sort((a, b) => order(a) - order(b)).concat(others.filter((f) => !f.test))
+    : others;
+  const kept = FH_TESTS.filter((t) => t.key !== key && fees.some((f) => f.test === t.key));
+  const lines = (current: string[], field: "inclusions" | "exclusions") => {
+    const own = test[field] ?? [];
+    if (on) return [...current, ...own.filter((line) => !current.includes(line))];
+    const needed = new Set(kept.flatMap((t) => t[field] ?? []));
+    return current.filter((line) => !own.includes(line) || needed.has(line));
+  };
+  return { fees, terms: { ...q.terms, inclusions: lines(q.terms.inclusions, "inclusions"), exclusions: lines(q.terms.exclusions, "exclusions") } };
+}
+
 /** Local calendar date as YYYY-MM-DD. */
 export function todayInput(date = new Date()) {
   const two = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
-/** A new quotation: ours starts from the Detailed Design format, a vendor's from an empty one. */
-export function emptyQuotation(direction: QuotationDirection): QuotationPayload {
+/** A new quotation: ours starts from the standard of its service (Detailed Design unless another is given), a vendor's from an empty one. */
+export function emptyQuotation(direction: QuotationDirection, workCategory = "DD"): QuotationPayload {
   const ours = direction === "OUTGOING";
+  const standard = builtInStandard(workCategory);
+  const fieldTests = ours && isFieldTesting(workCategory);
   return {
     direction,
     quotationNo: "",
     quotationDate: todayInput(),
     companyCode: "G",
-    workCategory: "DD",
+    workCategory,
     nameOfWork: "",
     department: "",
     state: "",
@@ -143,10 +342,11 @@ export function emptyQuotation(direction: QuotationDirection): QuotationPayload 
     contactName: "",
     contactNumber: "",
     email: "",
-    fees: [{ description: "", amount: 0 }],
+    // A Field Highway Testing quotation starts with the mobilization row; the tests are ticked in the form.
+    fees: fieldTests ? [testFee(FH_TESTS[0])] : [{ description: "", amount: 0 }],
     gstPercent: 18,
-    scope: ours ? DD_SCOPE : [],
-    terms: ours ? DD_TERMS : EMPTY_TERMS,
+    scope: ours ? standard.scope : [],
+    terms: ours ? standard.terms : EMPTY_TERMS,
     status: ours ? "DRAFT" : "SENT",
     attachmentUrl: null,
     remarks: "",

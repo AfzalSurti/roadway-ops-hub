@@ -1316,7 +1316,8 @@ export type TenderBidItem = {
 export type QuotationDirection = "OUTGOING" | "INCOMING";
 export type QuotationStatus = "DRAFT" | "SENT" | "WON" | "LOST";
 
-export type QuotationFee = { description: string; amount: number };
+/** A fee, or a row of tests: then amount = qty x rate, and test is the key of a standard test (FH_TESTS). */
+export type QuotationFee = { description: string; amount: number; qty?: number; unit?: string; rate?: number; test?: string };
 export type QuotationScopeSection = { title: string; items: string[] };
 /** value is a % of the amount, or a lump sum (LS) in Rs. */
 export type QuotationPaymentStage = { description: string; unit: "PERCENT" | "LS"; value: number };
@@ -1328,6 +1329,8 @@ export type QuotationTerms = {
   exclusions: string[];
   /** Our quotation only; left out in older ones, which print the standard text. */
   taxes?: string[];
+  /** Payment lines after the stages, e.g. interest on late payment */
+  paymentNotes?: string[];
   /** Printed under the fees, e.g. the performance bonus */
   notes?: string[];
   /** "In case of any query kindly contact" */

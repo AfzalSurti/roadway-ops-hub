@@ -2,8 +2,8 @@ import jsPDF from "jspdf";
 import autoTable, { type RowInput } from "jspdf-autotable";
 import nameImage from "@/assets/gdr-letterhead-name.jpg";
 import footerImage from "@/assets/gdr-letterhead-footer.jpg";
-import type { QuotationItem, QuotationPaymentStage, QuotationScopeSection } from "@/lib/domain";
-import { formatDay, formatRs, gstOf, quotationCompany, round2, stageAmount, STANDARD_CONTACTS, subjectOf } from "@/lib/quotation";
+import type { QuotationFee, QuotationItem, QuotationPaymentStage, QuotationScopeSection } from "@/lib/domain";
+import { formatDay, formatRs, gstOf, isFieldTesting, quotationCompany, round2, stageAmount, STANDARD_CONTACTS, subjectOf } from "@/lib/quotation";
 import { amountInWords } from "@/lib/ra-bill-pdf";
 
 const LEFT = 15;
@@ -102,21 +102,29 @@ function createLetter() {
       columnStyles: { 0: { cellWidth: 16, halign: "center" } }
     });
   };
-  const fees = (rows: Array<{ description: string; amount: number }>, tax?: { gstPercent: number }) => {
+  const fees = (rows: QuotationFee[], tax?: { gstPercent: number }) => {
     const amount = round2(rows.reduce((sum, r) => sum + r.amount, 0));
     const gst = tax ? gstOf(amount, tax.gstPercent) : 0;
+    // Rows of tests print their qty, unit and rate, as in the Field Highway Testing quotations.
+    const items = rows.some((r) => r.rate !== undefined);
     const total = (label: string, value: number): RowInput => [
-      { content: label, colSpan: 2, styles: { halign: "right", fontStyle: "bold" } },
+      { content: label, colSpan: items ? 5 : 2, styles: { halign: "right", fontStyle: "bold" } },
       { content: formatRs(value), styles: { fontStyle: "bold" } }
     ];
     table({
-      head: [["Sr. No.", "Particulars", "Fees in Rs."]],
+      head: [items ? ["Sr. No.", "Particulars", "Qty", "Unit", "Rate (Rs.)", "Amount (Rs.)"] : ["Sr. No.", "Particulars", "Fees in Rs."]],
       body: [
-        ...rows.map((r, i) => [i + 1, plain(r.description), formatRs(r.amount)]),
+        ...rows.map((r, i) =>
+          items
+            ? [i + 1, plain(r.description), formatRs(r.qty ?? 1), plain(r.unit ?? "Job"), formatRs(r.rate ?? r.amount), formatRs(r.amount)]
+            : [i + 1, plain(r.description), formatRs(r.amount)]
+        ),
         total("Total", amount),
         ...(tax ? [total(`GST @ ${tax.gstPercent}%`, gst), total("Total with GST", round2(amount + gst))] : [])
       ],
-      columnStyles: { 0: { cellWidth: 16, halign: "center" }, 2: { cellWidth: 34, halign: "right" } }
+      columnStyles: items
+        ? { 0: { cellWidth: 13, halign: "center" }, 2: { cellWidth: 16, halign: "right" }, 3: { cellWidth: 18 }, 4: { cellWidth: 22, halign: "right" }, 5: { cellWidth: 26, halign: "right" } }
+        : { 0: { cellWidth: 16, halign: "center" }, 2: { cellWidth: 34, halign: "right" } }
     });
     text(`(In words: ${amountInWords(round2(amount + gst))})`, { bold: true });
   };
@@ -198,6 +206,9 @@ const stageLine = (s: QuotationPaymentStage, amount: number, withAmount: boolean
 
 const JURISDICTION = "In case of any legal / dispute, it shall be within Vadodara jurisdiction only.";
 
+const GDR_INTRO =
+  "Geo Designs & Research Pvt Ltd., Vadodara is India's most reputed company with NABL 17025 (More than 570 Test in chemical, Mechanical & NDT) & ISO 9001 - 2015 accredited independent material testing laboratory. We have multi disciplinary experienced professionals in Geo technical Investigation, Non Destructive Test, Concrete Technology, Highway & Transportation Engineering, Environment Engineering, Structural Engineering, Survey. The lab is equipped with corporate office at Vadodara, Gujarat India. We have branch laboratories at Nadiad, Bharuch, Navsari, Junagadh, Mehsana, Vapi & Bhuj in the state of Gujarat and Jaisalmer in the state of Rajasthan.";
+
 /** Our quotation to a client. */
 export function buildQuotationPdf(q: QuotationItem, letterhead: Letterhead) {
   const letter = createLetter();
@@ -205,10 +216,17 @@ export function buildQuotationPdf(q: QuotationItem, letterhead: Letterhead) {
   letter.ends(`Qtn No.: ${q.quotationNo}`, `Date: ${formatDay(q.quotationDate)}`);
   partyBlock(letter, q);
   letter.text(`Subject : ${subjectOf(q)}`, { bold: true });
+  // Field Highway Testing letters have their own opening and acceptance block, as in the past FH quotations.
+  const fieldTests = isFieldTesting(q.workCategory);
+  if (fieldTests && company.code === "G") letter.text(GDR_INTRO);
   letter.text("Dear Sir,");
-  letter.text("In purview of the subject project, the quotation for carrying out the services is stated as follows.");
+  letter.text(
+    fieldTests
+      ? "This is with reference to your enquiry, please find enclosed herewith our quotation for the above subject work."
+      : "In purview of the subject project, the quotation for carrying out the services is stated as follows."
+  );
   letter.scope(q.scope);
-  letter.heading("Consultancy Fees :");
+  letter.heading(fieldTests ? "Rates :" : "Consultancy Fees :");
   letter.fees(q.fees);
   const roman = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"];
   (q.terms.notes ?? []).forEach((note, i) => letter.text(`${i === 0 ? "Note: " : ""}(${roman[i] ?? i + 1}) ${note}`, { bold: true }));
@@ -219,6 +237,7 @@ export function buildQuotationPdf(q: QuotationItem, letterhead: Letterhead) {
   letter.section("Payment Terms", [
     `Payment shall be made by DD / cheque in the name of "${company.payee}" payable at Vadodara, Gujarat.`,
     ...q.terms.payment.map((s) => stageLine(s, q.amount, false)),
+    ...(q.terms.paymentNotes ?? []),
     JURISDICTION
   ]);
   letter.section("Time Frame", q.terms.timeFrame);
@@ -232,6 +251,15 @@ export function buildQuotationPdf(q: QuotationItem, letterhead: Letterhead) {
   letter.text(`For ${company.label}`, { bold: true });
   letter.space(16);
   letter.text("(Authorized Signatory)", { bold: true });
+  if (fieldTests) {
+    letter.room(30);
+    letter.space(4);
+    letter.text("We agree to the rates mentioned above and hereby confirm your quotation with terms & conditions.", { bold: true });
+    letter.space(4);
+    letter.text("Name & Designation :");
+    letter.space(6);
+    letter.text("Sign & Stamp :");
+  }
   return letter.finish(q.companyCode, "QUOTATION", letterhead);
 }
 

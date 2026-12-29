@@ -31,6 +31,9 @@ const STATUS_COLOR: Record<QuotationStatus, string> = {
   LOST: "bg-red-500/15 text-red-500"
 };
 
+/** The page title of a login for one service. */
+const SERVICE_TITLE: Record<string, string> = { DD: "Detailed Design Quotation", FH: "Field Highway Testing Quotation" };
+
 type Open = { kind: "quotation" | "workOrder"; quotation: QuotationItem | null; initial?: Partial<QuotationPayload> } | null;
 
 export default function QuotationDashboard({ readOnly = false }: { readOnly?: boolean }) {
@@ -116,7 +119,7 @@ export default function QuotationDashboard({ readOnly = false }: { readOnly?: bo
     <PageWrapper className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">{lockedCategory === "DD" ? "Detailed Design Quotation" : "Quotation"}</h1>
+          <h1 className="text-2xl font-bold">{(lockedCategory && SERVICE_TITLE[lockedCategory]) || "Quotation"}</h1>
           <p className="text-sm text-muted-foreground">
             {showFormats
               ? "The standard quotation of each service. Choosing the service in New Quotation fills in its scope and terms."

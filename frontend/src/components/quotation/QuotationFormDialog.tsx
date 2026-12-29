@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { LocationCombobox } from "@/components/LocationCombobox";
+import { FieldTests } from "@/components/quotation/FieldTests";
 import { AttachmentField, cleanScope, cleanTerms, Field, MoreButton, NumberInput, PaymentEditor, RemoveButton, ScopeEditor, Section, TermsEditor } from "@/components/quotation/QuotationFields";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { api } from "@/lib/api";
 import { resolveAttachmentUrl } from "@/lib/attachments";
 import { CLIENT_OPTIONS, WORK_CATEGORY_OPTIONS, type QuotationDirection, type QuotationItem, type QuotationPayload, type QuotationStatus } from "@/lib/domain";
-import { DD_SCOPE, DD_TERMS, emptyQuotation, feesTotal, formatRs, gstOf, isDetailedDesign, QUOTATION_COMPANIES, STANDARD_CONTACTS, STANDARD_TAXES, statusLabel, subjectOf } from "@/lib/quotation";
+import { builtInStandard, DD_SCOPE, emptyQuotation, feesTotal, formatRs, gstOf, isDetailedDesign, isFieldTesting, QUOTATION_COMPANIES, serviceName, STANDARD_CONTACTS, STANDARD_TAXES, statusLabel, subjectOf } from "@/lib/quotation";
 
 function toForm(q: QuotationItem): QuotationPayload {
   const { id: _id, amount: _amount, workOrder: _workOrder, designEstimate, ...rest } = q;
@@ -34,7 +35,7 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
   const party = ours ? "Client" : "Vendor";
   const queryClient = useQueryClient();
   const [form, setForm] = useState<QuotationPayload>(() =>
-    quotation ? toForm(quotation) : { ...emptyQuotation(direction), ...(lockedCategory ? { workCategory: lockedCategory } : {}), ...initial }
+    quotation ? toForm(quotation) : { ...emptyQuotation(direction, lockedCategory || undefined), ...initial }
   );
   const set = (patch: Partial<QuotationPayload>) => setForm((prev) => ({ ...prev, ...patch }));
 
@@ -52,7 +53,12 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
   const usesStandard = ours && !readOnly;
   const { data: formats } = useQuery({ queryKey: ["quotation-formats"], queryFn: () => api.getQuotationFormats(), enabled: usesStandard });
   const format = formats?.find((f) => f.workCategory === form.workCategory);
-  const standard = useMemo(() => ({ scope: format?.scope ?? DD_SCOPE, terms: format ? { taxes: STANDARD_TAXES, contacts: STANDARD_CONTACTS, ...format.terms } : DD_TERMS }), [format]);
+  const standard = useMemo(
+    () => (format ? { scope: format.scope, terms: { taxes: STANDARD_TAXES, contacts: STANDARD_CONTACTS, ...format.terms } } : builtInStandard(form.workCategory)),
+    [format, form.workCategory]
+  );
+  // Field Highway Testing quotes ticked tests, each with its qty and rate.
+  const fieldTests = ours && isFieldTesting(form.workCategory);
   // What was last filled in by itself; null for a saved quotation, which is never changed by itself.
   const [filled, setFilled] = useState(quotation ? null : { scope: form.scope, terms: form.terms });
   useEffect(() => {
@@ -166,10 +172,10 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
               <Field label={`${party} Name`} wide error={missing.partyName}><Input value={form.partyName} onChange={(e) => set({ partyName: e.target.value })} /></Field>
               <Field label="Address" wide><Input value={form.partyAddress} onChange={(e) => set({ partyAddress: e.target.value })} /></Field>
               <Field label="Amount ₹ (before GST)" error={missing.amount}>
-                {form.fees.length === 1 ? (
+                {form.fees.length === 1 && !fieldTests ? (
                   <NumberInput label="Amount ₹ (before GST)" value={amount} onChange={(v) => set({ fees: [{ ...form.fees[0], amount: v }] })} />
                 ) : (
-                  <Input readOnly aria-label="Amount ₹ (before GST)" value={formatRs(amount)} title="Total of the fees in More details" />
+                  <Input readOnly aria-label="Amount ₹ (before GST)" value={formatRs(amount)} title={fieldTests ? "Total of the tests below" : "Total of the fees in More details"} />
                 )}
               </Field>
               <Field label="Quotation No." error={missing.quotationNo}><Input value={quotationNo} onChange={(e) => set({ quotationNo: e.target.value })} /></Field>
@@ -199,7 +205,7 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
             </div>
             <p className="text-sm tabular-nums">
               GST {form.gstPercent}% ₹ {formatRs(gst)} · <strong>Total ₹ {formatRs(amount + gst)}</strong>
-              {form.fees.length > 1 ? <span className="text-muted-foreground"> · {form.fees.length} fees, change them in More details</span> : null}
+              {form.fees.length > 1 && !fieldTests ? <span className="text-muted-foreground"> · {form.fees.length} fees, change them in More details</span> : null}
             </p>
             {form.designEstimateId ? (
               <p className="text-sm text-muted-foreground">The amount is the fee of the Detailed Design estimate. The two stay the same: a change in one also changes the other.</p>
@@ -211,8 +217,8 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
                     Standard format of {form.workCategory}:{" "}
                     <a href={resolveAttachmentUrl(format.fileUrl) ?? undefined} target="_blank" rel="noreferrer" className="text-primary underline">{format.fileName}</a>
                   </span>
-                ) : isDetailedDesign(form.workCategory) ? (
-                  <span>Standard format: built-in Detailed Design</span>
+                ) : isDetailedDesign(form.workCategory) || isFieldTesting(form.workCategory) ? (
+                  <span>Standard format: built-in {serviceName(form.workCategory)}</span>
                 ) : (
                   <span className="text-amber-500">No standard format for {form.workCategory} yet, so the Detailed Design one is used. Add it in Standard Formats.</span>
                 )}
@@ -225,6 +231,20 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
             ) : null}
             <AttachmentField label={ours ? "Signed quotation" : "Vendor's quotation"} value={form.attachmentUrl} onChange={(attachmentUrl) => set({ attachmentUrl })} />
           </Section>
+
+          {fieldTests ? (
+            <Section title="Tests: tick the ones to quote, then set each one's qty and rate">
+              <FieldTests value={form} onChange={(part) => set(part)} />
+              <div className="flex items-end justify-end gap-4">
+                <div className="w-24"><Field label="GST %"><NumberInput label="GST %" value={form.gstPercent} onChange={(gstPercent) => set({ gstPercent })} /></Field></div>
+                <p className="text-right text-sm tabular-nums">
+                  Amount ₹ {formatRs(amount)} + GST ₹ {formatRs(gst)}
+                  <br />
+                  <strong>Total ₹ {formatRs(amount + gst)}</strong>
+                </p>
+              </div>
+            </Section>
+          ) : null}
 
           {!readOnly ? <MoreButton
             open={showAll}
@@ -271,7 +291,7 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
             </div>
           </Section>
 
-          <Section title="Fees (before GST)">
+          {!fieldTests ? <Section title="Fees (before GST)">
             {form.fees.map((fee, i) => (
               <div key={i} className="flex flex-wrap gap-2">
                 <Input
@@ -300,7 +320,7 @@ export function QuotationFormDialog({ direction, quotation, readOnly = false, on
                 </p>
               </div>
             </div>
-          </Section>
+          </Section> : null}
 
           <Section title="Payment Terms">
             <PaymentEditor value={form.terms.payment} amount={amount} onChange={(payment) => set({ terms: { ...form.terms, payment } })} />

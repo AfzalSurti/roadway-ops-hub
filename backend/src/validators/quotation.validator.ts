@@ -16,6 +16,7 @@ const terms = z.object({
   exclusions: lines,
   /** Our quotation only: taxes, a note under the fees, and whom to contact */
   taxes: lines.optional(),
+  paymentNotes: lines.optional(),
   notes: lines.optional(),
   contacts: lines.optional()
 });
@@ -40,7 +41,8 @@ export const quotationSchema = z.object({
   contactName: text(200),
   contactNumber: text(50),
   email: text(200),
-  fees: z.array(z.object({ description: text(1000).min(1), amount })).min(1, "Add the fees").max(50),
+  // A row of tests also has its qty, unit and rate, and the key of the standard test.
+  fees: z.array(z.object({ description: text(1000).min(1), amount, qty: amount.optional(), unit: text(30).optional(), rate: amount.optional(), test: text(20).optional() })).min(1, "Add the fees").max(50),
   gstPercent: z.number().min(0).max(100),
   scope,
   terms,
