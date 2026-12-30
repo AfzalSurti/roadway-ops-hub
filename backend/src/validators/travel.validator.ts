@@ -69,10 +69,8 @@ export const travelActionSchema = z
   .object({
     action: z.enum(["FORWARDED", "APPROVED", "REJECTED", "CHANGES_REQUESTED", "CANCELLED"]),
     remarks: text(2000).optional(),
-    /** The Travel Desk's choices for the HOD, sent when it approves. */
-    options: z.array(travelOptionSchema).max(10).optional(),
-    /** The option the HOD chose. */
-    optionId: z.string().min(1).optional()
+    /** The Travel Desk's options for the HOD, sent when it approves. */
+    options: z.array(travelOptionSchema).max(10).optional()
   })
   .refine((v) => !["REJECTED", "CHANGES_REQUESTED", "CANCELLED"].includes(v.action) || (v.remarks ?? "").length > 0, {
     message: "Write the reason in the remarks",
@@ -83,7 +81,7 @@ export const travelApprovalLinkSchema = z.object({ token: z.string().min(1).max(
 
 /** The HOD's yes or no from the link. */
 export const travelApprovalLinkDecisionSchema = travelApprovalLinkSchema
-  .extend({ action: z.enum(["APPROVED", "REJECTED"]), remarks: text(1900).optional(), optionId: z.string().min(1).optional() })
+  .extend({ action: z.enum(["APPROVED", "REJECTED"]), remarks: text(1900).optional() })
   .refine((v) => v.action !== "REJECTED" || (v.remarks ?? "").length > 0, { message: "Write the reason in the remarks", path: ["remarks"] });
 
 export const travelBookingSchema = z.object({

@@ -25,14 +25,14 @@ export function BookingSites({ mode }: { mode: TravelMode }) {
   );
 }
 
-/** The Travel Desk writes the options the HOD chooses from. */
+/** The Travel Desk writes the options the HOD sees. */
 export function OptionsEditor({ mode, drafts, onChange }: { mode: TravelMode; drafts: OptionDraft[]; onChange: (next: OptionDraft[]) => void }) {
   const modes = [...new Set([mode, ...drafts.map((d) => d.mode)])];
   return (
     <section className="glass-panel p-4 space-y-3">
       <div>
         <h2 className="font-semibold">Options for the HOD</h2>
-        <p className="text-sm text-muted-foreground">Look on the booking websites and write 3 or 4 options. The HOD selects one. Empty rows are not sent.</p>
+        <p className="text-sm text-muted-foreground">Look on the booking websites and write 3 or 4 options. The HOD sees them and approves or rejects the request. Empty rows are not sent.</p>
       </div>
       {modes.map((m) => (
         <BookingSites key={m} mode={m} />
@@ -114,34 +114,30 @@ export function OptionsEditor({ mode, drafts, onChange }: { mode: TravelMode; dr
   );
 }
 
-/** The options as sent. With `onSelect` (the HOD deciding) each can be selected. */
-export function OptionsList({ options, selectedId, onSelect }: { options: TravelOption[]; selectedId?: string; onSelect?: (id: string) => void }) {
+/** The options as sent. Older requests have one the HOD selected. */
+export function OptionsList({ options }: { options: TravelOption[] }) {
   return (
     <section className="glass-panel p-4 space-y-3">
-      <h2 className="font-semibold">{onSelect ? "Select One Option" : "Options"}</h2>
-      {options.map((o) => {
-        const selected = o.id === selectedId;
-        return (
-          <div key={o.id} className={`flex items-start gap-3 rounded-xl border p-3 text-sm ${selected ? "border-primary bg-primary/10" : "border-border/40"}`}>
-            <label className={`flex flex-1 min-w-0 items-start gap-3 ${onSelect ? "cursor-pointer" : ""}`}>
-              {onSelect ? <input type="radio" name="travel-option" className="mt-1" checked={selected} onChange={() => onSelect(o.id)} /> : null}
-              <span className="min-w-0 flex-1">
-                <span className="block font-medium break-words">
-                  {o.srNo}. {o.title} <span className="font-normal text-muted-foreground">· {MODE_LABEL[o.mode]}</span>
-                </span>
-                {o.details ? <span className="block text-muted-foreground whitespace-pre-wrap break-words">{o.details}</span> : null}
-                {selected && !onSelect ? <span className="block text-xs font-semibold text-primary mt-1">Selected by the HOD</span> : null}
+      <h2 className="font-semibold">Options</h2>
+      {options.map((o) => (
+        <div key={o.id} className={`flex items-start gap-3 rounded-xl border p-3 text-sm ${o.isSelected ? "border-primary bg-primary/10" : "border-border/40"}`}>
+          <div className="flex flex-1 min-w-0 items-start gap-3">
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium break-words">
+                {o.srNo}. {o.title} <span className="font-normal text-muted-foreground">· {MODE_LABEL[o.mode]}</span>
               </span>
-              <span className="font-semibold whitespace-nowrap">₹{o.amount.toLocaleString("en-IN")}</span>
-            </label>
-            {o.link ? (
-              <a href={o.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
-                <ExternalLink className="h-3.5 w-3.5" /> Open
-              </a>
-            ) : null}
+              {o.details ? <span className="block text-muted-foreground whitespace-pre-wrap break-words">{o.details}</span> : null}
+              {o.isSelected ? <span className="block text-xs font-semibold text-primary mt-1">Selected by the HOD</span> : null}
+            </span>
+            <span className="font-semibold whitespace-nowrap">₹{o.amount.toLocaleString("en-IN")}</span>
           </div>
-        );
-      })}
+          {o.link ? (
+            <a href={o.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+              <ExternalLink className="h-3.5 w-3.5" /> Open
+            </a>
+          ) : null}
+        </div>
+      ))}
     </section>
   );
 }

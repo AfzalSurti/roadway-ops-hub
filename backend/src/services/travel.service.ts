@@ -30,7 +30,6 @@ type ActionInput = {
   action: TravelAction;
   remarks?: string;
   options?: Array<{ mode: RequestInput["mode"]; title: string; details: string; amount: number; link: string }>;
-  optionId?: string;
 };
 
 const PERSON = { select: { id: true, name: true, email: true, designation: true, department: true, contactNumber: true, employeeCode: true } };
@@ -252,18 +251,16 @@ export const travelService = {
   },
 
   /** Forward, approve, reject, send back for changes or cancel — whatever this role may do at this step. */
-  async act(actor: Actor, id: string, { action, remarks, options, optionId }: ActionInput, site?: string) {
+  async act(actor: Actor, id: string, { action, remarks, options }: ActionInput, site?: string) {
     const request = await this.get(actor, id);
     // A coordinator may do to their own request what an employee may.
     const role = actor.role === "COORDINATOR" && request.employeeId === actor.id ? "EMPLOYEE" : actor.role;
     const to = nextTravelStatus(role, request.status, action);
     if (!to) throw forbidden("You cannot do this to the request at this step");
 
-    // The Travel Desk gives the HOD options to choose from; the HOD approves one of them.
+    // The Travel Desk gives the HOD options to look at; the HOD only approves or rejects.
     const givesOptions = to === "PENDING_HOD";
-    if (givesOptions && !options?.length) throw badRequest("Add at least one option for the HOD to choose from");
-    const chosen = to === "APPROVED" ? request.options.find((o) => o.id === optionId) : undefined;
-    if (to === "APPROVED" && request.options.length > 0 && !chosen) throw badRequest("Select one of the options");
+    if (givesOptions && !options?.length) throw badRequest("Add at least one option for the HOD");
 
     await prisma.$transaction([
       ...(givesOptions
@@ -272,7 +269,6 @@ export const travelService = {
             prisma.travelOption.createMany({ data: options!.map((o, i) => ({ ...o, travelRequestId: id, srNo: i + 1 })) })
           ]
         : []),
-      ...(chosen ? [prisma.travelOption.update({ where: { id: chosen.id }, data: { isSelected: true } })] : []),
       prisma.travelApproval.create({
         data: { travelRequestId: id, actorId: actor.id, actorRole: actor.role, action, fromStatus: request.status, toStatus: to, remarks: remarks || null }
       }),
@@ -289,7 +285,7 @@ export const travelService = {
       await notify([...(await usersWithRole("PMO"))], actor.id, "Travel request to approve", `Travel request ${no} was forwarded by the coordinator.`, id);
       await notify([employeeId], actor.id, "Travel request forwarded", `Your travel request ${no} was forwarded to the Travel Desk.`, id);
     } else if (to === "PENDING_HOD") {
-      await notify([...(await usersWithRole("HOD"))], actor.id, "Travel request to approve", `Travel request ${no}: choose one of the ${options!.length} option(s) and approve.`, id);
+      await notify([...(await usersWithRole("HOD"))], actor.id, "Travel request to approve", `Travel request ${no} has ${options!.length} option(s). Approve or reject it.`, id);
       await notify([employeeId, coordinatorId], actor.id, "Travel request approved by the Travel Desk", `Travel request ${no} is now with the HOD.`, id);
       const sent = await this.get(actor, id);
       // Not waited for: a slow mail server must not hold up the Travel Desk.
@@ -298,7 +294,7 @@ export const travelService = {
       );
       return sent;
     } else if (to === "APPROVED") {
-      await notify([...(await usersWithRole("PMO"))], actor.id, "Travel request to book", `The HOD approved travel request ${no}${chosen ? ` with option ${chosen.srNo} (${chosen.title})` : ""}${remarks ? `: ${remarks}` : ""}. Book the ticket.`, id);
+      await notify([...(await usersWithRole("PMO"))], actor.id, "Travel request to book", `The HOD approved travel request ${no}${remarks ? `: ${remarks}` : ""}. Book the ticket.`, id);
       await notify([employeeId, coordinatorId], actor.id, "Travel request approved by the HOD", `Travel request ${no} is approved; the Travel Desk will book it.`, id);
     } else {
       const what = to === "REJECTED" ? "rejected" : to === "CHANGES_REQUESTED" ? "sent back for changes" : "cancelled";
@@ -333,9 +329,9 @@ export const travelService = {
   },
 
   /** The HOD's yes or no from the link: the same step as in the app, marked in the history as given by link. */
-  async decideByLink({ token, action, remarks, optionId }: { token: string; action: "APPROVED" | "REJECTED"; remarks?: string; optionId?: string }) {
+  async decideByLink({ token, action, remarks }: { token: string; action: "APPROVED" | "REJECTED"; remarks?: string }) {
     const { hod, request } = await openApprovalLink(token);
-    const next = await this.act({ id: hod.id, role: "HOD" }, request.id, { action, remarks: `${remarks ?? ""} (by approval link)`.trim(), optionId });
+    const next = await this.act({ id: hod.id, role: "HOD" }, request.id, { action, remarks: `${remarks ?? ""} (by approval link)`.trim() });
     return { requestNo: next.requestNo, action };
   },
 

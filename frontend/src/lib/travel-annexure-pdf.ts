@@ -49,11 +49,13 @@ export function buildTravelAnnexurePdf(request: TravelRequestDetail) {
   const doc = new jsPDF({ unit: "mm", format: "letter" });
   const pageW = doc.internal.pageSize.getWidth();
   const hodApproval = [...request.approvals].reverse().find((a) => a.actorRole === "HOD" && a.action === "APPROVED");
+  // The shared HOD login has no person's name.
+  const approvedBy = hodApproval?.actor.name === "HOD" ? "Nirav Darji" : hodApproval?.actor.name ?? "";
   const submitted = request.approvals.find((a) => a.action === "SUBMITTED");
 
   // Page header
   doc.setFont("helvetica", "bold").setFontSize(7).setTextColor(...GREY);
-  doc.text("STANDARD OPERATING PROCEDURE | DESIGN MES ADMINISTRATION", 196.2, 9.3, { align: "right" });
+  doc.text("TPI", 196.2, 9.3, { align: "right" });
   if (request.requestNo) doc.text(`Request No.: ${request.requestNo}`, LEFT, 9.3);
 
   // Titles
@@ -121,8 +123,8 @@ export function buildTravelAnnexurePdf(request: TravelRequestDetail) {
   // ---- Passenger details ----
   heading("PASSENGER DETAILS", y, 7.2);
   y += 7.2;
-  const cols = [LEFT, 30.8, 99.1, 127.0, 139.3, 159.2, 174.2, RIGHT];
-  const headers = ["SR.\nNO.", "NAME", "DEPARTMENT", "AGE", "GENDER", "CLASS", "MOBILE NO."];
+  const cols = [LEFT, 30.8, 112, 160, RIGHT];
+  const headers = ["SR.\nNO.", "NAME", "DEPARTMENT", "MOBILE NO."];
   box(y, 10.2);
   doc.setFont("helvetica", "bold").setFontSize(8.5);
   headers.forEach((h, i) => {
@@ -141,13 +143,13 @@ export function buildTravelAnnexurePdf(request: TravelRequestDetail) {
     const p = request.passengers[r];
     box(y, rowH);
     cols.slice(1, -1).forEach((x) => doc.line(x, y, x, y + rowH));
-    const cells = [String(r + 1), p?.name ?? "", p?.department ?? "", p?.age != null ? String(p.age) : "", p?.gender ?? "", p?.travelClass ?? "", p?.mobile ?? ""];
+    const cells = [String(r + 1), p?.name ?? "", p?.department ?? "", p?.mobile ?? ""];
     doc.setFontSize(rowH < ROW ? 7.5 : 8.5);
     cells.forEach((text, i) => {
       if (!text) return;
       const width = cols[i + 1] - cols[i] - 2;
       const fitted = doc.splitTextToSize(text, width)[0] as string;
-      const center = i === 0 || i === 3;
+      const center = i === 0;
       doc.text(fitted, center ? (cols[i] + cols[i + 1]) / 2 : cols[i] + 1.5, y + rowH / 2 + 1.2, center ? { align: "center" } : undefined);
     });
     y += rowH;
@@ -157,7 +159,7 @@ export function buildTravelAnnexurePdf(request: TravelRequestDetail) {
 
   // ---- Given by / Approved by ----
   const given: Array<[string, string, string, string]> = [
-    ["GIVEN BY:", request.employee.name, "APPROVED BY:", hodApproval?.actor.name ?? ""],
+    ["GIVEN BY:", request.employee.name, "APPROVED BY:", approvedBy],
     ["SIGNATURE:", submitted ? `Submitted online, ${fmtDate(submitted.createdAt)}` : "", "DESIGNATION", hodApproval ? hodApproval.actor.designation || "HOD" : ""],
     ["MOBILE NO:", request.employee.contactNumber ?? "", "SIGNATURE", hodApproval ? `Approved online, ${fmtDate(hodApproval.createdAt)}` : ""]
   ];
@@ -185,7 +187,6 @@ export function buildTravelAnnexurePdf(request: TravelRequestDetail) {
   const b = request.booking;
   const bookingRows: Array<[string, string]> = [
     ["Date of Booking :", b ? fmtDate(b.bookingDate) : ""],
-    ["PNR No.:", b?.pnrNo ?? ""],
     ["Amount:", b ? amountText(b.amount) : ""],
     ["Ticket Sent to:", b?.ticketSentTo ?? ""],
     ["Booking No -", b?.bookingNo ?? ""]

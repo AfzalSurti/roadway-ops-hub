@@ -2461,7 +2461,7 @@ export const api = {
     id: string,
     action: "FORWARDED" | "APPROVED" | "REJECTED" | "CHANGES_REQUESTED" | "CANCELLED",
     remarks?: string,
-    choice: { options?: TravelOptionInput[]; optionId?: string } = {}
+    choice: { options?: TravelOptionInput[] } = {}
   ) {
     return request<TravelRequestDetail>(`/travel/requests/${id}/action`, {
       method: "POST",
@@ -2474,7 +2474,7 @@ export const api = {
     return request<TravelApprovalView>("/travel/approval-link", { method: "POST", body: JSON.stringify({ token }) }, false);
   },
 
-  decideTravelApproval(payload: { token: string; action: "APPROVED" | "REJECTED"; remarks?: string; optionId?: string }) {
+  decideTravelApproval(payload: { token: string; action: "APPROVED" | "REJECTED"; remarks?: string }) {
     return request<{ requestNo: string | null; action: "APPROVED" | "REJECTED" }>(
       "/travel/approval-link/decision",
       { method: "POST", body: JSON.stringify(payload) },

@@ -20,7 +20,7 @@ import {
 
 /**
  * Travel Management: employees ask, their coordinator forwards (a coordinator's own request skips this), the Travel Desk (PMO)
- * gives options, the HOD chooses one, the Travel Desk books.
+ * gives options, the HOD approves or rejects, the Travel Desk books.
  */
 export const travelRouter = Router();
 

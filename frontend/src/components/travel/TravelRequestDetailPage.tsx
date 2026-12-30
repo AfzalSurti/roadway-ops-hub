@@ -35,7 +35,7 @@ const BUTTON: Record<Act, { label: string; variant: "default" | "outline" | "des
   CANCELLED: { label: "Cancel request", variant: "outline" }
 };
 
-/** What the button says for this role: the Travel Desk sends options, the HOD approves one or returns it to the desk. */
+/** What the button says for this role: the Travel Desk sends options, the HOD approves or returns it to the desk. */
 function buttonLabel(action: Act, role: Role | undefined) {
   if (role === "PMO" && action === "APPROVED") return "Send options to HOD";
   if (role === "HOD" && action === "REJECTED") return "Reject to Travel Desk";
@@ -68,7 +68,6 @@ export default function TravelRequestDetailPage() {
   const [editing, setEditing] = useState(false);
   // null until the Travel Desk types; then what it typed.
   const [optionDrafts, setOptionDrafts] = useState<OptionDraft[] | null>(null);
-  const [optionId, setOptionId] = useState<string>();
 
   const { data: request, isLoading, error } = useQuery({ queryKey: ["travel-request", id], queryFn: () => api.getTravelRequest(id) });
 
@@ -91,12 +90,11 @@ export default function TravelRequestDetailPage() {
         id,
         action,
         remarks.trim() || undefined,
-        action !== "APPROVED" ? {} : role === "PMO" ? { options: options ?? [] } : { optionId }
+        action === "APPROVED" && role === "PMO" ? { options: options ?? [] } : {}
       ),
     onSuccess: async (next, action) => {
       setRemarks("");
       setOptionDrafts(null);
-      setOptionId(undefined);
       await refresh(next);
       toast.success(ACTION_LABEL[action]);
     },
@@ -123,10 +121,10 @@ export default function TravelRequestDetailPage() {
   const own = request.employeeId === user?.id;
   const actions = actionsFor(role, request.status, own);
   const givingOptions = role === "PMO" && request.status === "PENDING_ADMIN";
-  const choosing = role === "HOD" && request.status === "PENDING_HOD";
+  const deciding = role === "HOD" && request.status === "PENDING_HOD";
   const last = request.approvals.at(-1);
   const returnedByHod = givingOptions && last?.actorRole === "HOD" && last.action === "REJECTED";
-  const notReady = (a: Act) => a === "APPROVED" && ((givingOptions && !options) || (choosing && request.options.length > 0 && !optionId));
+  const notReady = (a: Act) => a === "APPROVED" && givingOptions && !options;
   const needsRemarks = (a: Act) => a === "REJECTED" || a === "CHANGES_REQUESTED" || a === "CANCELLED";
   const canEdit = own && (request.status === "DRAFT" || request.status === "CHANGES_REQUESTED");
   const stopped = ["REJECTED", "CANCELLED", "CHANGES_REQUESTED"].includes(request.status);
@@ -199,11 +197,7 @@ export default function TravelRequestDetailPage() {
           {givingOptions ? (
             <OptionsEditor mode={request.mode} drafts={drafts} onChange={setOptionDrafts} />
           ) : request.options.length ? (
-            <OptionsList
-              options={request.options}
-              selectedId={choosing ? optionId : request.options.find((o) => o.isSelected)?.id}
-              onSelect={choosing ? setOptionId : undefined}
-            />
+            <OptionsList options={request.options} />
           ) : null}
 
           <section className="glass-panel p-4">
@@ -304,7 +298,7 @@ export default function TravelRequestDetailPage() {
               <textarea
                 aria-label="Remarks"
                 className={`${inputClass} min-h-24`}
-                placeholder={choosing ? "Remarks for the Travel Desk (needed to reject)" : "Remarks (needed to reject, send back or cancel)"}
+                placeholder={deciding ? "Remarks for the Travel Desk (needed to reject)" : "Remarks (needed to reject, send back or cancel)"}
                 value={remarks}
                 onChange={(e) => setRemarks(e.target.value)}
               />
@@ -325,7 +319,7 @@ export default function TravelRequestDetailPage() {
               </div>
               {notReady("APPROVED") ? (
                 <p className="text-xs text-muted-foreground">
-                  {givingOptions ? "Write at least one option with a name and amount to send it to the HOD." : "Select an option to approve."}
+                  Write at least one option with a name and amount to send it to the HOD.
                 </p>
               ) : null}
             </section>
@@ -461,7 +455,8 @@ function Tickets({ request, canRemove, onRemoved }: { request: TravelRequestDeta
 /** The Travel Desk books an approved request: booking details and the ticket files. */
 function BookingForm({ request, onSaved }: { request: TravelRequestDetail; onSaved: (next: TravelRequestDetail) => Promise<void> }) {
   const b = request.booking;
-  const chosen = request.options.find((o) => o.isSelected);
+  // Older requests have the option the HOD selected; now the desk books any of the approved options.
+  const chosen = request.options.find((o) => o.isSelected) ?? (request.options.length === 1 ? request.options[0] : undefined);
   const [form, setForm] = useState({
     bookingDate: b?.bookingDate.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
     pnrNo: b?.pnrNo ?? "",

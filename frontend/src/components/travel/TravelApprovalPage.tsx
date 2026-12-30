@@ -12,10 +12,9 @@ export default function TravelApprovalPage() {
   // The secret is after the # so browsers never send it in the page address.
   const token = useLocation().hash.slice(1);
   const [remarks, setRemarks] = useState("");
-  const [optionId, setOptionId] = useState<string>();
 
   const decide = useMutation({
-    mutationFn: (action: "APPROVED" | "REJECTED") => api.decideTravelApproval({ token, action, remarks: remarks.trim() || undefined, optionId })
+    mutationFn: (action: "APPROVED" | "REJECTED") => api.decideTravelApproval({ token, action, remarks: remarks.trim() || undefined })
   });
   const { data: request, isLoading, error } = useQuery({
     queryKey: ["travel-approval", token],
@@ -66,7 +65,6 @@ export default function TravelApprovalPage() {
     ["Booking For", request.bookingFor],
     ["Project Number", request.projectNumber]
   ];
-  const mustChoose = request.options.length > 0 && !optionId;
 
   return box(
     <>
@@ -100,7 +98,7 @@ export default function TravelApprovalPage() {
         <p className="text-xs text-muted-foreground">{request.adminName}</p>
       </section>
 
-      {request.options.length ? <OptionsList options={request.options} selectedId={optionId} onSelect={setOptionId} /> : null}
+      {request.options.length ? <OptionsList options={request.options} /> : null}
 
       <section className="glass-panel p-4 space-y-3">
         <h2 className="font-semibold">Do you approve?</h2>
@@ -113,14 +111,13 @@ export default function TravelApprovalPage() {
           onChange={(e) => setRemarks(e.target.value)}
         />
         <div className="grid grid-cols-2 gap-3">
-          <Button className="gap-1.5" disabled={decide.isPending || mustChoose} onClick={() => decide.mutate("APPROVED")}>
+          <Button className="gap-1.5" disabled={decide.isPending} onClick={() => decide.mutate("APPROVED")}>
             <Check className="h-4 w-4" /> Yes, approve
           </Button>
           <Button variant="destructive" className="gap-1.5" disabled={decide.isPending || !remarks.trim()} onClick={() => decide.mutate("REJECTED")}>
             <X className="h-4 w-4" /> No, reject
           </Button>
         </div>
-        {mustChoose ? <p className="text-xs text-muted-foreground">Select one option above to approve.</p> : null}
         {decide.error ? <p className="text-sm text-destructive">{decide.error instanceof Error ? decide.error.message : "Could not save your answer"}</p> : null}
       </section>
     </>

@@ -129,13 +129,23 @@ it("fills the Annexure A form with the request, passengers, approver and booking
     "Meera Patel",
     "Nirav Shah",
     "Head of Department",
-    "PNR4455667788",
     "Rs. 2,450.50",
     "BK-91",
-    "afzal.surti@geo.com"
+    "afzal.surti@geo.com",
+    "(TPI)"
   ]) {
     expect(text).toContain(expected);
   }
+  for (const removed of ["STANDARD OPERATING PROCEDURE", "(AGE)", "(GENDER)", "(CLASS)", "PNR"]) {
+    expect(text).not.toContain(removed);
+  }
+});
+
+it("prints Nirav Darji as the approver when the shared HOD login approved", () => {
+  const hod = { ...detail.approvals[1], actor: { id: "h1", name: "HOD", designation: null } };
+  expect(buildTravelAnnexurePdf({ ...detail, approvals: [detail.approvals[0], hod] }).output()).toContain("Nirav Darji");
+  // Not approved yet: no name.
+  expect(buildTravelAnnexurePdf({ ...detail, approvals: [detail.approvals[0]] }).output()).not.toContain("Nirav Darji");
 });
 
 function wrap(ui: React.ReactNode, path = "/", route = "/") {
@@ -222,7 +232,7 @@ it("adds an employee with a coordinator and shows the login to give them", async
   );
 });
 
-it("lets the HOD select an option and approve, and needs remarks to reject", async () => {
+it("lets the HOD only approve or reject, and needs remarks to reject", async () => {
   authStorage.setSession({ accessToken: "a", refreshToken: "r".repeat(30), user: { id: "h1", name: "Nirav Shah", email: "h@x.in", role: "HOD" } });
   vi.spyOn(api, "getTravelRequest").mockResolvedValue({ ...detail, status: "PENDING_HOD", booking: null, attachments: [], options });
   const act = vi.spyOn(api, "actOnTravelRequest").mockResolvedValue({ ...detail, status: "APPROVED", booking: null, attachments: [] });
@@ -233,10 +243,10 @@ it("lets the HOD select an option and approve, and needs remarks to reject", asy
   expect(screen.queryByRole("button", { name: /Send back/ })).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Remarks"), { target: { value: "Go by train" } });
   expect(screen.getByRole("button", { name: /^Reject/ })).toBeEnabled();
-  expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("radio", { name: /Rajdhani/ }));
+  expect(screen.getByText(/Rajdhani/)).toBeInTheDocument();
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-  await waitFor(() => expect(act).toHaveBeenCalledWith("t1", "APPROVED", "Go by train", { optionId: "o2" }));
+  await waitFor(() => expect(act).toHaveBeenCalledWith("t1", "APPROVED", "Go by train", {}));
 });
 
 it("lets the Travel Desk see the booking websites and send options, after the HOD rejected the first ones", async () => {
@@ -277,19 +287,18 @@ const approvalView = {
   passengers: ["Afzal Surti", "Meera Patel"], options, adminName: "Desk", adminRemarks: "Train is cheaper"
 };
 
-it("shows the HOD one request on the link without a login, and saves a yes with the option and remark", async () => {
+it("shows the HOD one request on the link without a login, and saves a yes with the remark", async () => {
   vi.spyOn(api, "getTravelApproval").mockResolvedValue(approvalView);
   const decide = vi.spyOn(api, "decideTravelApproval").mockResolvedValue({ requestNo: "TRV-2026-0001", action: "APPROVED" });
   wrap(<TravelApprovalPage />, "/travel-approval#tok", "/travel-approval");
 
   expect(await screen.findByText("Train is cheaper")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Yes/ })).toBeDisabled();
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: /No/ })).toBeDisabled();
-  fireEvent.click(screen.getByRole("radio", { name: /Rajdhani/ }));
   fireEvent.change(screen.getByLabelText("Your remark"), { target: { value: "Fine" } });
   fireEvent.click(screen.getByRole("button", { name: /Yes/ }));
   expect(await screen.findByText("Approved")).toBeInTheDocument();
-  expect(decide).toHaveBeenCalledWith({ token: "tok", action: "APPROVED", remarks: "Fine", optionId: "o2" });
+  expect(decide).toHaveBeenCalledWith({ token: "tok", action: "APPROVED", remarks: "Fine" });
 });
 
 it("tells the HOD when the link no longer works", async () => {
