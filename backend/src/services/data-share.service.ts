@@ -4,7 +4,7 @@ import type { Prisma, Role } from "@prisma/client";
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
 import { prisma } from "../prisma/client.js";
-import { CHUNK_BYTES, dataShareState, makeShareToken, OPEN_HOURS, readShareToken } from "../utils/data-share.js";
+import { canPreview, CHUNK_BYTES, dataShareState, makeShareToken, OPEN_HOURS, readShareToken } from "../utils/data-share.js";
 import { ApiError, badRequest, notFound } from "../utils/errors.js";
 
 type Actor = { id: string; role: Role };
@@ -111,7 +111,7 @@ export const dataShareService = {
   async create(
     actor: Actor,
     projectId: string,
-    input: { description: string; expiresAt: string; maxOpens: number | null; files: Array<{ name: string; size: number }> }
+    input: { description: string; expiresAt: string; maxOpens: number | null; files: Array<{ name: string; size: number; allowDownload: boolean }> }
   ) {
     const project = await prisma.dataShareProject.findFirst({ where: { id: projectId, createdById: actor.id }, select: { id: true } });
     if (!project) throw notFound("Project not found");
@@ -126,7 +126,7 @@ export const dataShareService = {
         expiresAt: new Date(input.expiresAt),
         maxOpens: input.maxOpens,
         createdById: actor.id,
-        files: { create: input.files.map((f, i) => ({ srNo: i + 1, name: f.name, size: f.size })) }
+        files: { create: input.files.map((f, i) => ({ srNo: i + 1, name: f.name, size: f.size, allowDownload: f.allowDownload })) }
       },
       include: SHARE
     });
@@ -165,6 +165,13 @@ export const dataShareService = {
       include: SHARE
     });
     return toItem(updated);
+  },
+
+  /** The sender can rename a file, or let the client download it, at any time. */
+  async updateFile(actor: Actor, fileId: string, input: { name?: string; allowDownload?: boolean }) {
+    const file = await prisma.dataShareFile.findFirst({ where: { id: fileId, share: { ...mine(actor), filesDeletedAt: null } } });
+    if (!file) throw notFound("File not found");
+    return prisma.dataShareFile.update({ where: { id: file.id }, data: { name: input.name, allowDownload: input.allowDownload } });
   },
 
   /** Frees the space: the files go, the record of who sent and opened what stays. A half-uploaded link goes completely. */
@@ -212,19 +219,22 @@ export const dataShareService = {
   async seen(access: string) {
     const opening = await openingOf(access);
     await prisma.dataShareOpen.update({ where: { id: opening.id }, data: { lastSeenAt: new Date() } });
-    return { files: opening.share.files.map(({ id, name, size }) => ({ id, name, size })) };
+    return { files: opening.share.files.map(({ id, name, size, allowDownload }) => ({ id, name, size, allowDownload })) };
   },
 
-  async download(access: string, fileId: string) {
+  /** The bytes of a file: to show it on our page, or to download it where the sender allowed that. */
+  async readFile(access: string, fileId: string, purpose: "preview" | "download") {
     const opening = await openingOf(access);
     const file = opening.share.files.find((f) => f.id === fileId);
     if (!file) throw notFound("File not found");
+    if (purpose === "download" && !file.allowDownload) throw badRequest("The sender has not allowed download of this file.");
+    if (purpose === "preview" && !canPreview(file.name)) throw badRequest("This type of file cannot be previewed.");
     const location = pathOf(file);
     await fs.access(location).catch(() => {
       logger.error({ fileId }, "A shared file is missing on the disk");
       throw notFound("This file is missing. Please tell the sender.");
     });
-    await prisma.dataShareOpen.update({ where: { id: opening.id }, data: { lastSeenAt: new Date(), downloads: { push: file.name } } });
+    await prisma.dataShareOpen.update({ where: { id: opening.id }, data: { lastSeenAt: new Date(), [purpose === "preview" ? "previews" : "downloads"]: { push: file.name } } });
     return { location, name: file.name };
   }
 };

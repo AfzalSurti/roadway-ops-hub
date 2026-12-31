@@ -1787,14 +1787,16 @@ model DataShare {
 
 /// A file on the server's disk (shared-files/<share>/<file>), uploaded in pieces.
 model DataShareFile {
-  id       String    @id @default(cuid())
-  shareId  String
-  share    DataShare @relation(fields: [shareId], references: [id], onDelete: Cascade)
-  srNo     Int
-  name     String
-  size     Int
+  id            String    @id @default(cuid())
+  shareId       String
+  share         DataShare @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  srNo          Int
+  name          String
+  size          Int
   /// Bytes uploaded so far; the file is complete when it equals the size.
-  received Int       @default(0)
+  received      Int       @default(0)
+  /// Off = the client can only look at it on our page.
+  allowDownload Boolean   @default(false)
 
   @@index([shareId])
 }
@@ -1809,6 +1811,8 @@ model DataShareOpen {
   lastSeenAt DateTime  @default(now())
   ip         String    @default("")
   device     String    @default("")
+  /// Names of the files looked at.
+  previews   String[]
   /// Names of the files downloaded.
   downloads  String[]
 

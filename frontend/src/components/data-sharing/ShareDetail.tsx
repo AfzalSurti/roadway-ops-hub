@@ -7,8 +7,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { fmtDateTime } from "@/components/travel/travel-meta";
 import { api } from "@/lib/api";
-import { deviceName, formatSize, openDuration, shareUrl, toLocalInput, type DataShareItem } from "@/lib/data-share";
+import { deviceName, openDuration, shareUrl, toLocalInput, type DataShareItem } from "@/lib/data-share";
 import { ExpiryAndLimit } from "./ExpiryAndLimit";
+import { FileRow } from "./FileRow";
 import { ShareStateBadge } from "./ShareStateBadge";
 
 /** One link: its address, limits, files and every opening. */
@@ -87,9 +88,7 @@ export function ShareDetail({ share, onClose }: { share: DataShareItem; onClose:
                 <Button
                   size="sm"
                   disabled={busy || !limitsChanged || !expiry || maxOpens === "0"}
-                  onClick={() =>
-                    void run(() => api.updateDataShare(share.id, { expiresAt: new Date(expiry).toISOString(), maxOpens: maxOpens ? Number(maxOpens) : null }), "Link updated")
-                  }
+                  onClick={() => void run(() => api.updateDataShare(share.id, { expiresAt: new Date(expiry).toISOString(), maxOpens: maxOpens ? Number(maxOpens) : null }), "Link updated")}
                 >
                   Save changes
                 </Button>
@@ -98,7 +97,13 @@ export function ShareDetail({ share, onClose }: { share: DataShareItem; onClose:
                     <RotateCcw className="h-4 w-4" /> Enable link
                   </Button>
                 ) : (
-                  <Button size="sm" variant="outline" className="gap-1.5 text-destructive" disabled={busy} onClick={() => void run(() => api.updateDataShare(share.id, { disabled: true }), "Link disabled")}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-1.5 text-destructive"
+                    disabled={busy}
+                    onClick={() => void run(() => api.updateDataShare(share.id, { disabled: true }), "Link disabled")}
+                  >
                     <Ban className="h-4 w-4" /> Disable link
                   </Button>
                 )}
@@ -115,7 +120,7 @@ export function ShareDetail({ share, onClose }: { share: DataShareItem; onClose:
                 <table className="w-full min-w-[560px]">
                   <thead>
                     <tr className="bg-secondary/30 text-xs text-muted-foreground">
-                      {["Opened on", "Open for", "Device", "Files downloaded"].map((h) => (
+                      {["Opened on", "Open for", "Device", "Files viewed", "Files downloaded"].map((h) => (
                         <th key={h} className="p-2.5 text-left font-medium">
                           {h}
                         </th>
@@ -131,7 +136,11 @@ export function ShareDetail({ share, onClose }: { share: DataShareItem; onClose:
                           {deviceName(o.device)}
                           <span className="block text-xs text-muted-foreground">{o.ip}</span>
                         </td>
-                        <td className="break-words p-2.5">{o.downloads.length ? [...new Set(o.downloads)].join(", ") : "None"}</td>
+                        {[o.previews, o.downloads].map((names, i) => (
+                          <td key={i} className="break-words p-2.5">
+                            {names.length ? [...new Set(names)].join(", ") : "None"}
+                          </td>
+                        ))}
                       </tr>
                     ))}
                   </tbody>
@@ -144,10 +153,14 @@ export function ShareDetail({ share, onClose }: { share: DataShareItem; onClose:
             <h3 className="mb-2 font-semibold">Files ({share.files.length})</h3>
             <ul className="divide-y divide-border/30 rounded-xl border border-border/40">
               {share.files.map((f) => (
-                <li key={f.id} className="flex justify-between gap-3 px-3 py-1.5">
-                  <span className="min-w-0 break-words">{f.name}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{formatSize(f.size)}</span>
-                </li>
+                <FileRow
+                  key={f.id}
+                  name={f.name}
+                  size={f.size}
+                  allowDownload={f.allowDownload}
+                  disabled={busy || gone}
+                  onChange={(change) => void run(() => api.updateDataShareFile(f.id, change), "File updated")}
+                />
               ))}
             </ul>
           </section>

@@ -7,7 +7,8 @@ import { asyncHandler } from "../utils/async-handler.js";
 import { CHUNK_BYTES } from "../utils/data-share.js";
 import {
   dataShareAccessSchema,
-  dataShareDownloadSchema,
+  dataShareFileSchema,
+  dataShareFileUpdateSchema,
   dataShareLinkSchema,
   dataShareProjectSchema,
   dataShareSchema,
@@ -21,7 +22,7 @@ export const dataShareRouter = Router();
 dataShareRouter.post("/link", validate(dataShareLinkSchema), asyncHandler(dataShareController.viewLink));
 dataShareRouter.post("/link/open", validate(dataShareLinkSchema), asyncHandler(dataShareController.open));
 dataShareRouter.post("/link/seen", validate(dataShareAccessSchema), asyncHandler(dataShareController.seen));
-dataShareRouter.post("/link/download", validate(dataShareDownloadSchema), asyncHandler(dataShareController.download));
+dataShareRouter.post("/link/file", validate(dataShareFileSchema), asyncHandler(dataShareController.readFile));
 
 dataShareRouter.use(requireAuth, requireRole("EMPLOYEE", "COORDINATOR", "DATA_SHARING"));
 
@@ -30,6 +31,8 @@ dataShareRouter.get("/projects", asyncHandler(dataShareController.listProjects))
 dataShareRouter.post("/projects", validate(dataShareProjectSchema), asyncHandler(dataShareController.createProject));
 dataShareRouter.post("/projects/:id/shares", validate(dataShareSchema), asyncHandler(dataShareController.create));
 dataShareRouter.put("/files/:id/chunk", express.raw({ type: "application/octet-stream", limit: CHUNK_BYTES }), asyncHandler(dataShareController.addChunk));
+
+dataShareRouter.patch("/files/:id", validate(dataShareFileUpdateSchema), asyncHandler(dataShareController.updateFile));
 
 dataShareRouter.get("/shares", asyncHandler(dataShareController.list));
 dataShareRouter.get("/shares/:id/opens", asyncHandler(dataShareController.opens));

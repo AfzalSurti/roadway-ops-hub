@@ -5,7 +5,12 @@ export const MAX_FILE_BYTES = 500 * 1024 * 1024;
 export const MAX_SHARE_BYTES = 2 * 1024 * 1024 * 1024;
 /** A file is uploaded in pieces of at most this size. */
 export const CHUNK_BYTES = 10 * 1024 * 1024;
-/** How long the client can download after opening the link. */
+/** File types our page can show; only these are sent for a preview. The page keeps the same list. */
+export const PREVIEW_EXTENSIONS = new Set(
+  "pdf jpg jpeg png gif webp bmp svg tif tiff docx xlsx xls xlsm ods csv dbf pptx dxf shp html htm txt prj cpg json geojson xml kml gml log mp4 webm".split(" ")
+);
+export const canPreview = (name: string) => PREVIEW_EXTENSIONS.has(name.slice(name.lastIndexOf(".") + 1).toLowerCase());
+/** How long the client can see the files after opening the link. */
 export const OPEN_HOURS = 2;
 
 export type DataShareState = "ACTIVE" | "UPLOADING" | "DISABLED" | "EXPIRED" | "LIMIT_REACHED" | "FILES_DELETED";

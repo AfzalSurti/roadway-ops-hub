@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronsUpDown, Loader2, Plus, Upload, X } from "lucide-react";
+import { Check, ChevronsUpDown, Loader2, Plus, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -12,6 +12,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { MAX_FILE_BYTES, MAX_SHARE_BYTES, formatSize, toLocalInput, uploadShareFiles, type DataShareItem, type DataShareProject } from "@/lib/data-share";
 import { ExpiryAndLimit } from "./ExpiryAndLimit";
+import { FileRow } from "./FileRow";
+
+type Chosen = { file: File; name: string; allowDownload: boolean };
 
 const projectLabel = (p: { projectNumber: string | null; name: string }) => [p.projectNumber, p.name].filter(Boolean).join(" — ");
 
@@ -117,7 +120,7 @@ export function ShareForm({ onClose, onSent }: { onClose: () => void; onSent: (s
   const [projectId, setProjectId] = useState("");
   const [adding, setAdding] = useState(false);
   const [description, setDescription] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<Chosen[]>([]);
   const [expiry, setExpiry] = useState(() => toLocalInput(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)));
   const [maxOpens, setMaxOpens] = useState("5");
   /** Set once the link is made; when the upload stops, Send goes on from there. */
@@ -126,14 +129,19 @@ export function ShareForm({ onClose, onSent }: { onClose: () => void; onSent: (s
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
-  const total = files.reduce((sum, f) => sum + f.size, 0);
+  const total = files.reduce((sum, f) => sum + f.file.size, 0);
   const busy = sent !== null;
   const locked = busy || created !== null;
 
   const addFiles = (added: File[]) => {
     const big = added.filter((f) => f.size > MAX_FILE_BYTES);
     if (big.length) toast.error(`Up to ${formatSize(MAX_FILE_BYTES)} for one file: ${big.map((f) => f.name).join(", ")}`);
-    setFiles((current) => [...current, ...added.filter((f) => f.size <= MAX_FILE_BYTES && !current.some((c) => c.name === f.name && c.size === f.size))]);
+    setFiles((current) => [
+      ...current,
+      ...added
+        .filter((f) => f.size <= MAX_FILE_BYTES && !current.some((c) => c.file.name === f.name && c.file.size === f.size))
+        .map((file) => ({ file, name: file.name, allowDownload: false }))
+    ]);
   };
 
   const problem = !projectId
@@ -162,10 +170,10 @@ export function ShareForm({ onClose, onSent }: { onClose: () => void; onSent: (s
           description: description.trim(),
           expiresAt: new Date(expiry).toISOString(),
           maxOpens: maxOpens ? Number(maxOpens) : null,
-          files: files.map((f) => ({ name: f.name, size: f.size }))
+          files: files.map((f) => ({ name: f.name, size: f.file.size, allowDownload: f.allowDownload }))
         }));
       setCreated(share);
-      await uploadShareFiles(share, files, (id, offset, chunk) => api.uploadDataShareChunk(id, offset, chunk), setSent);
+      await uploadShareFiles(share, files.map((f) => f.file), (id, offset, chunk) => api.uploadDataShareChunk(id, offset, chunk), setSent);
       onSent(share);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Upload failed. Press Send again to continue.");
@@ -261,17 +269,22 @@ export function ShareForm({ onClose, onSent }: { onClose: () => void; onSent: (s
               }}
             />
             {files.length ? (
-              <ul className="mt-2 max-h-48 divide-y divide-border/30 overflow-y-auto rounded-xl border border-border/40 text-sm">
-                {files.map((f) => (
-                  <li key={`${f.name}-${f.size}`} className="flex items-center gap-2 px-3 py-1.5">
-                    <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                    <span className="text-xs text-muted-foreground">{formatSize(f.size)}</span>
-                    <button type="button" aria-label={`Remove ${f.name}`} disabled={locked} className="p-1 text-muted-foreground hover:text-destructive disabled:opacity-30" onClick={() => setFiles(files.filter((x) => x !== f))}>
-                      <X className="h-4 w-4" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <ul className="mt-2 max-h-60 divide-y divide-border/30 overflow-y-auto rounded-xl border border-border/40">
+                  {files.map((f) => (
+                    <FileRow
+                      key={`${f.file.name}-${f.file.size}`}
+                      name={f.name}
+                      size={f.file.size}
+                      allowDownload={f.allowDownload}
+                      disabled={locked}
+                      onChange={(change) => setFiles((current) => current.map((x) => (x.file === f.file ? { ...x, ...change } : x)))}
+                      onRemove={() => setFiles((current) => current.filter((x) => x.file !== f.file))}
+                    />
+                  ))}
+                </ul>
+                <p className="mt-1.5 text-xs text-muted-foreground">You can change the file names. The client only sees a preview on our website, unless you allow download.</p>
+              </>
             ) : null}
           </div>
 

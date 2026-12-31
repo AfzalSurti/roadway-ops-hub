@@ -2581,6 +2581,10 @@ export const api = {
     return request<DataShareItem>(`/data-sharing/shares/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
   },
 
+  updateDataShareFile(id: string, payload: { name?: string; allowDownload?: boolean }) {
+    return request<DataShareFile>(`/data-sharing/files/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+  },
+
   deleteDataShareFiles(id: string) {
     return request<{ deleted: boolean }>(`/data-sharing/shares/${id}/files`, { method: "DELETE" });
   },
@@ -2598,19 +2602,19 @@ export const api = {
   },
 
   dataShareSeen(access: string) {
-    return request<{ files: Array<Pick<DataShareFile, "id" | "name" | "size">> }>("/data-sharing/link/seen", { method: "POST", body: JSON.stringify({ access }) }, false);
+    return request<{ files: Array<Pick<DataShareFile, "id" | "name" | "size" | "allowDownload">> }>("/data-sharing/link/seen", { method: "POST", body: JSON.stringify({ access }) }, false);
   },
 
-  /** Downloads one shared file, telling the bytes received so far. */
-  async downloadDataShareFile(access: string, fileId: string, onProgress: (bytes: number) => void) {
-    const response = await fetchWithApiFallback("/data-sharing/link/download", {
+  /** One shared file, to show it or to save it, telling the bytes received so far. */
+  async getDataShareFile(access: string, fileId: string, purpose: "preview" | "download", onProgress: (bytes: number) => void) {
+    const response = await fetchWithApiFallback("/data-sharing/link/file", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ access, fileId })
+      body: JSON.stringify({ access, fileId, purpose })
     });
     if (!response.ok || !response.body) {
       const json = (await response.json().catch(() => null)) as ApiResponse<never> | null;
-      throw new Error(json?.error?.message ?? "Download failed. Please try again.");
+      throw new Error(json?.error?.message ?? "The file could not be loaded. Please try again.");
     }
     const reader = response.body.getReader();
     const parts: BlobPart[] = [];

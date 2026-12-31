@@ -11,7 +11,7 @@ export type DataShareProject = {
 
 export type DataShareProjectInput = Omit<DataShareProject, "id">;
 
-export type DataShareFile = { id: string; name: string; size: number; received: number };
+export type DataShareFile = { id: string; name: string; size: number; received: number; allowDownload: boolean };
 
 export type DataShareItem = {
   id: string;
@@ -34,10 +34,10 @@ export type DataShareInput = {
   description: string;
   expiresAt: string;
   maxOpens: number | null;
-  files: Array<{ name: string; size: number }>;
+  files: Array<{ name: string; size: number; allowDownload: boolean }>;
 };
 
-export type DataShareOpening = { id: string; openedAt: string; lastSeenAt: string; ip: string; device: string; downloads: string[] };
+export type DataShareOpening = { id: string; openedAt: string; lastSeenAt: string; ip: string; device: string; previews: string[]; downloads: string[] };
 
 /** What the client sees before opening the files. */
 export type DataShareLinkView = {

@@ -29,6 +29,9 @@ export const dataShareController = {
   async update(req: Request, res: Response) {
     return sendSuccess(res, await dataShareService.update(actor(req), req.params.id, req.body));
   },
+  async updateFile(req: Request, res: Response) {
+    return sendSuccess(res, await dataShareService.updateFile(actor(req), req.params.id, req.body));
+  },
   async removeFiles(req: Request, res: Response) {
     return sendSuccess(res, await dataShareService.removeFiles(actor(req), req.params.id));
   },
@@ -45,9 +48,10 @@ export const dataShareController = {
   async seen(req: Request, res: Response) {
     return sendSuccess(res, await dataShareService.seen(req.body.access));
   },
-  async download(req: Request, res: Response) {
-    const { location, name } = await dataShareService.download(req.body.access, req.body.fileId);
-    // Always saved, never shown in the browser, so a shared web page cannot run as part of this site.
+  async readFile(req: Request, res: Response) {
+    const { location, name } = await dataShareService.readFile(req.body.access, req.body.fileId, req.body.purpose);
+    res.setHeader("Cache-Control", "no-store");
+    // Never opened by the browser itself, so a shared web page cannot run as part of this site.
     res.type("application/octet-stream");
     res.download(location, name, { dotfiles: "allow" }, (error) => {
       if (error && !res.headersSent) res.status(500).end();

@@ -1,18 +1,21 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
-import { Download, FileText, Loader2 } from "lucide-react";
+import { Download, Eye, FileText, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { fmtDateTime } from "@/components/travel/travel-meta";
 import { api } from "@/lib/api";
 import { formatSize, type DataShareFile } from "@/lib/data-share";
+import { previewKind } from "@/lib/file-preview";
+import { FilePreview } from "./FilePreview";
 
-type ClientFile = Pick<DataShareFile, "id" | "name" | "size">;
+type ClientFile = Pick<DataShareFile, "id" | "name" | "size" | "allowDownload">;
 
 /** The files, after the client opened the link. */
 function Files({ access }: { access: string }) {
   const [progress, setProgress] = useState<Record<string, number>>({});
+  const [shown, setShown] = useState<ClientFile | null>(null);
   // Asked again and again while the page is open: it records how long, and closes the page when the link stops.
   const { data, error, isLoading } = useQuery({ queryKey: ["data-share-seen", access], queryFn: () => api.dataShareSeen(access), refetchInterval: 30000, retry: 2 });
 
@@ -22,7 +25,7 @@ function Files({ access }: { access: string }) {
   const download = async (file: ClientFile) => {
     setProgress((p) => ({ ...p, [file.id]: 0 }));
     try {
-      const blob = await api.downloadDataShareFile(access, file.id, (bytes) => setProgress((p) => ({ ...p, [file.id]: bytes })));
+      const blob = await api.getDataShareFile(access, file.id, "download", (bytes) => setProgress((p) => ({ ...p, [file.id]: bytes })));
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -37,28 +40,40 @@ function Files({ access }: { access: string }) {
   };
 
   return (
-    <ul className="divide-y divide-border/30 rounded-xl border border-border/40">
-      {data.files.map((f) => (
-        <li key={f.id} className="flex items-center gap-3 p-3 text-sm">
-          <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 break-words">
-            {f.name}
-            <span className="block text-xs text-muted-foreground">{formatSize(f.size)}</span>
-          </span>
-          <Button size="sm" variant="outline" className="shrink-0 gap-1.5" disabled={f.id in progress} aria-label={`Download ${f.name}`} onClick={() => void download(f)}>
-            {f.id in progress ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" /> {f.size ? Math.floor((progress[f.id] / f.size) * 100) : 100}%
-              </>
-            ) : (
-              <>
-                <Download className="h-4 w-4" /> Download
-              </>
+    <>
+      <ul className="divide-y divide-border/30 rounded-xl border border-border/40">
+        {data.files.map((f) => (
+          <li key={f.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
+            <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-[10rem] flex-1 break-words">
+              {f.name}
+              <span className="block text-xs text-muted-foreground">{formatSize(f.size)}</span>
+            </span>
+            {previewKind(f.name) ? (
+              <Button size="sm" className="shrink-0 gap-1.5" aria-label={`Preview ${f.name}`} onClick={() => setShown(f)}>
+                <Eye className="h-4 w-4" /> Preview
+              </Button>
+            ) : f.allowDownload ? null : (
+              <span className="text-xs text-muted-foreground">Preview not available. Please ask the sender.</span>
             )}
-          </Button>
-        </li>
-      ))}
-    </ul>
+            {f.allowDownload ? (
+              <Button size="sm" variant="outline" className="shrink-0 gap-1.5" disabled={f.id in progress} aria-label={`Download ${f.name}`} onClick={() => void download(f)}>
+                {f.id in progress ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> {f.size ? Math.floor((progress[f.id] / f.size) * 100) : 100}%
+                  </>
+                ) : (
+                  <>
+                    <Download className="h-4 w-4" /> Download
+                  </>
+                )}
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {shown ? <FilePreview access={access} file={shown} onClose={() => setShown(null)} /> : null}
+    </>
   );
 }
 
@@ -77,7 +92,11 @@ export default function ClientSharePage() {
   const storageKey = `data-share:${token}`;
   // Kept for this tab, so refreshing the page is not counted as opening it again.
   const [access, setAccess] = useState(() => sessionStorage.getItem(storageKey));
-  const { data: share, isLoading, error } = useQuery({
+  const {
+    data: share,
+    isLoading,
+    error
+  } = useQuery({
     queryKey: ["data-share-link", token],
     queryFn: () => api.getDataShareLink(token),
     enabled: Boolean(token) && !access,
@@ -126,7 +145,7 @@ export default function ClientSharePage() {
               </Button>
               <p className="text-xs text-muted-foreground">
                 {share.opensLeft === null ? "" : `This link can be opened ${share.opensLeft} more ${share.opensLeft === 1 ? "time" : "times"}. `}
-                The sender can see when the files are opened and downloaded.
+                The sender can see when the files are opened.
               </p>
             </div>
           ) : (
