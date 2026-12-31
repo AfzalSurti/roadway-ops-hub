@@ -23,6 +23,7 @@ import {
   FileText,
   Plane,
   UserCog,
+  Share2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
@@ -88,7 +89,12 @@ const infraNav = [
   { to: "/infra/billing", icon: Receipt, label: "Billing" },
 ];
 
-const coordinatorNav = [{ to: "/coordinator/travel", icon: Plane, label: "Travel Requests" }];
+const coordinatorNav = [
+  { to: "/coordinator/travel", icon: Plane, label: "Travel Requests" },
+  { to: "/coordinator/data-sharing", icon: Share2, label: "Data Sharing" },
+];
+
+const dataSharingNav = [{ to: "/data-sharing/dashboard", icon: Share2, label: "Data Sharing" }];
 
 const employeeNav = [
   { to: "/app/dashboard", icon: LayoutDashboard, label: "Dashboard" },
@@ -98,6 +104,7 @@ const employeeNav = [
   { to: "/app/calculate-hours", icon: Clock, label: "Calculate Hours" },
   { to: "/app/expenses", icon: Receipt, label: "Expenses" },
   { to: "/app/travel", icon: Plane, label: "Travel Requests" },
+  { to: "/app/data-sharing", icon: Share2, label: "Data Sharing" },
   { to: "/app/profile", icon: UserCircle, label: "My Profile" },
 ];
 
@@ -122,6 +129,8 @@ export function AppSidebar() {
                   ? coordinatorNav
                 : user?.role === "QUOTATION"
                   ? quotationNav
+                : user?.role === "DATA_SHARING"
+                  ? dataSharingNav
                   : employeeNav;
 
   const handleLogout = async () => {

@@ -19,6 +19,8 @@ enum Role {
   /// Reviews travel requests of the employees assigned to them (Travel module).
   COORDINATOR
   QUOTATION
+  /// The Data Sharing admin: sees and controls every link sent to a client.
+  DATA_SHARING
 }
 
 enum DprReportStatus {
@@ -149,6 +151,8 @@ model User {
   travelReviews              TravelRequest[]      @relation("TravelRequestCoordinator")
   travelApprovals            TravelApproval[]
   travelBookings             TravelBooking[]
+  dataShareProjects          DataShareProject[]
+  dataShares                 DataShare[]
 
   @@index([travelCoordinatorId])
 }
@@ -357,6 +361,7 @@ model Project {
   /// Our GST No. printed on this project's bills (it differs by state); blank = the requisition form's.
   billGstNumber           String                  @default("")
   requisitionForm         ProjectRequisitionForm?
+  dataShareProjects       DataShareProject[]
   financialPlan           ProjectFinancialPlan?
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
@@ -1736,4 +1741,76 @@ model QuotationWorkOrder {
   linkedProject   Project?           @relation(fields: [linkedProjectId], references: [id], onDelete: SetNull)
 
   @@index([linkedProjectId])
+}
+
+/// A project a person sends data for: entered once, then used for every link.
+model DataShareProject {
+  id            String      @id @default(cuid())
+  /// Empty when the project was typed by hand.
+  projectId     String?
+  project       Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  projectNumber String
+  projectName   String
+  clientName    String      @default("")
+  createdById   String
+  createdBy     User        @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt     DateTime    @default(now())
+  shares        DataShare[]
+
+  @@index([createdById])
+  @@index([projectId])
+}
+
+/// One private link to a client, with its files and limits.
+model DataShare {
+  id                 String           @id @default(cuid())
+  dataShareProjectId String
+  shareProject       DataShareProject @relation(fields: [dataShareProjectId], references: [id], onDelete: Restrict)
+  description        String
+  createdById        String
+  createdBy          User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  expiresAt          DateTime
+  /// How many times it can be opened; empty = no limit.
+  maxOpens           Int?
+  openCount          Int              @default(0)
+  disabledAt         DateTime?
+  /// The files were removed from the server; the record stays.
+  filesDeletedAt     DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  files              DataShareFile[]
+  opens              DataShareOpen[]
+
+  @@index([dataShareProjectId])
+  @@index([createdById])
+}
+
+/// A file on the server's disk (shared-files/<share>/<file>), uploaded in pieces.
+model DataShareFile {
+  id       String    @id @default(cuid())
+  shareId  String
+  share    DataShare @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  srNo     Int
+  name     String
+  size     Int
+  /// Bytes uploaded so far; the file is complete when it equals the size.
+  received Int       @default(0)
+
+  @@index([shareId])
+}
+
+/// One opening of a link by the client.
+model DataShareOpen {
+  id         String    @id @default(cuid())
+  shareId    String
+  share      DataShare @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  openedAt   DateTime  @default(now())
+  /// Updated while the page is open, to tell how long it was open.
+  lastSeenAt DateTime  @default(now())
+  ip         String    @default("")
+  device     String    @default("")
+  /// Names of the files downloaded.
+  downloads  String[]
+
+  @@index([shareId])
 }

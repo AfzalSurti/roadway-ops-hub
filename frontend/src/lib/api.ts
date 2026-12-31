@@ -102,6 +102,7 @@ import type {
   TenderBidStatus
 } from "./domain";
 import type { DesignEstimateItem, DesignEstimatePayload } from "./design-estimate";
+import type { DataShareFile, DataShareInput, DataShareItem, DataShareLinkView, DataShareOpening, DataShareProject, DataShareProjectInput } from "./data-share";
 
   const API_BASE_URL = (import.meta.env.VITE_API_URL ?? "http://localhost:4000").replace(/\/+$/, "");
 
@@ -274,7 +275,7 @@ export function subscribeAuthChanges(handler: () => void): () => void {
 
 async function request<T>(path: string, init: RequestInit = {}, useAuth = true, retryOnUnauthorized = true): Promise<T> {
   const headers = new Headers(init.headers);
-  headers.set("Content-Type", "application/json");
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
 
   if (useAuth) {
     const token = authStorage.getAccessToken();
@@ -2546,5 +2547,79 @@ export const api = {
 
   sendQuotationToAdmin(id: string) {
     return request<QuotationItem>(`/quotations/${id}/send-to-admin`, { method: "POST" });
+  },
+
+  getDataShareProjectOptions() {
+    return request<Array<{ id: string; name: string; projectNumber: string | null }>>("/data-sharing/project-options");
+  },
+
+  getDataShareProjects() {
+    return request<DataShareProject[]>("/data-sharing/projects");
+  },
+
+  createDataShareProject(payload: DataShareProjectInput) {
+    return request<DataShareProject>("/data-sharing/projects", { method: "POST", body: JSON.stringify(payload) });
+  },
+
+  getDataShares() {
+    return request<DataShareItem[]>("/data-sharing/shares");
+  },
+
+  createDataShare(projectId: string, payload: DataShareInput) {
+    return request<DataShareItem>(`/data-sharing/projects/${projectId}/shares`, { method: "POST", body: JSON.stringify(payload) });
+  },
+
+  uploadDataShareChunk(fileId: string, offset: number, chunk: Blob) {
+    return request<{ received: number }>(`/data-sharing/files/${fileId}/chunk?offset=${offset}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: chunk
+    });
+  },
+
+  updateDataShare(id: string, payload: { expiresAt?: string; maxOpens?: number | null; disabled?: boolean }) {
+    return request<DataShareItem>(`/data-sharing/shares/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+  },
+
+  deleteDataShareFiles(id: string) {
+    return request<{ deleted: boolean }>(`/data-sharing/shares/${id}/files`, { method: "DELETE" });
+  },
+
+  getDataShareOpens(id: string) {
+    return request<DataShareOpening[]>(`/data-sharing/shares/${id}/opens`);
+  },
+
+  getDataShareLink(token: string) {
+    return request<DataShareLinkView>("/data-sharing/link", { method: "POST", body: JSON.stringify({ token }) }, false);
+  },
+
+  openDataShareLink(token: string) {
+    return request<{ access: string }>("/data-sharing/link/open", { method: "POST", body: JSON.stringify({ token }) }, false);
+  },
+
+  dataShareSeen(access: string) {
+    return request<{ files: Array<Pick<DataShareFile, "id" | "name" | "size">> }>("/data-sharing/link/seen", { method: "POST", body: JSON.stringify({ access }) }, false);
+  },
+
+  /** Downloads one shared file, telling the bytes received so far. */
+  async downloadDataShareFile(access: string, fileId: string, onProgress: (bytes: number) => void) {
+    const response = await fetchWithApiFallback("/data-sharing/link/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ access, fileId })
+    });
+    if (!response.ok || !response.body) {
+      const json = (await response.json().catch(() => null)) as ApiResponse<never> | null;
+      throw new Error(json?.error?.message ?? "Download failed. Please try again.");
+    }
+    const reader = response.body.getReader();
+    const parts: BlobPart[] = [];
+    let received = 0;
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      parts.push(part.value);
+      received += part.value.length;
+      onProgress(received);
+    }
+    return new Blob(parts, { type: "application/octet-stream" });
   }
 };

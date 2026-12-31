@@ -65,6 +65,8 @@ import TravelRequestsPage from "./components/travel/TravelRequestsPage";
 import TravelRequestDetailPage from "./components/travel/TravelRequestDetailPage";
 import TravelApprovalPage from "./components/travel/TravelApprovalPage";
 import TravelPeoplePage from "./components/travel/TravelPeoplePage";
+import DataSharingPage from "./components/data-sharing/DataSharingPage";
+import ClientSharePage from "./components/data-sharing/ClientSharePage";
 import QuotationDashboard from "./pages/quotation/Dashboard";
 import HodQuotation from "./pages/hod/Quotation";
 
@@ -150,6 +152,13 @@ function QuotationRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function DataSharingRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role !== "DATA_SHARING") return <Navigate to={getLandingPath(user.role)} replace />;
+  return <>{children}</>;
+}
+
 function EmployeeRoute({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   if (!user) return <Navigate to="/login" replace />;
@@ -166,6 +175,8 @@ function AppRoutes() {
       <Route path="/" element={user ? <Navigate to={getLandingPath(user.role)} replace /> : <Index />} />
       {/* The HOD's private link to one travel request; no login. */}
       <Route path="/travel-approval" element={<TravelApprovalPage />} />
+      {/* A client's private link to files we sent; no login. */}
+      <Route path="/share" element={<ClientSharePage />} />
 
       {/* Admin Routes */}
       <Route path="/admin" element={<AdminRoute><AppLayout /></AdminRoute>}>
@@ -224,6 +235,10 @@ function AppRoutes() {
         <Route path="dashboard" element={<QuotationDashboard />} />
       </Route>
 
+      <Route path="/data-sharing" element={<DataSharingRoute><AppLayout /></DataSharingRoute>}>
+        <Route path="dashboard" element={<DataSharingPage />} />
+      </Route>
+
       <Route path="/operations" element={<OperationsRoute><AppLayout /></OperationsRoute>}>
         <Route path="dashboard" element={<OperationsDashboard />} />
         <Route path="contract" element={<OperationsContract />} />
@@ -260,11 +275,13 @@ function AppRoutes() {
         <Route path="expenses/:id" element={<EmployeeExpenseDetail />} />
         <Route path="travel" element={<TravelRequestsPage />} />
         <Route path="travel/:id" element={<TravelRequestDetailPage />} />
+        <Route path="data-sharing" element={<DataSharingPage />} />
       </Route>
 
       <Route path="/coordinator" element={<CoordinatorRoute><AppLayout /></CoordinatorRoute>}>
         <Route path="travel" element={<TravelRequestsPage />} />
         <Route path="travel/:id" element={<TravelRequestDetailPage />} />
+        <Route path="data-sharing" element={<DataSharingPage />} />
       </Route>
 
       <Route path="*" element={<NotFound />} />

@@ -47,8 +47,8 @@ function ProfileIncompletePrompt() {
 
 export function AppLayout() {
   const { user, isAdmin, isPmo, isHod } = useAuth();
-  // The profile page is the employee one; a coordinator and the quotation login have none.
-  const showProfileIncompletePrompt = !isAdmin && !isPmo && !isHod && user?.role !== "COORDINATOR" && user?.role !== "QUOTATION";
+  // The profile page is the employee one; a coordinator, the quotation and the Data Sharing logins have none.
+  const showProfileIncompletePrompt = !isAdmin && !isPmo && !isHod && user?.role !== "COORDINATOR" && user?.role !== "QUOTATION" && user?.role !== "DATA_SHARING";
 
   return (
     <div className="flex min-h-screen w-full">

@@ -9,5 +9,6 @@ export function getLandingPath(role?: string | null) {
   if (role === "ACCOUNTS") return "/accounts/dashboard";
   if (role === "COORDINATOR") return "/coordinator/travel";
   if (role === "QUOTATION") return "/quotation/dashboard";
+  if (role === "DATA_SHARING") return "/data-sharing/dashboard";
   return "/app/dashboard";
 }

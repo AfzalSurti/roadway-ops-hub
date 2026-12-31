@@ -28,6 +28,9 @@ dev.db-wal
 *.sw?
 .env
 
+# Files sent to clients from Data Sharing
+/shared-files/
+
 # Generated / local-only artifacts
 *.timestamp-*.mjs
 dev.db.backup-*
