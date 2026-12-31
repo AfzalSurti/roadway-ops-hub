@@ -117,8 +117,11 @@ export default function ClientSharePage() {
     <main className="min-h-screen bg-background px-4 py-8 text-foreground">
       <div className="mx-auto max-w-2xl space-y-4">
         <header className="flex items-center gap-3">
-          <img src="/roadway-logo.svg" alt="" className="h-9 w-9 rounded-lg" />
-          <h1 className="text-xl font-semibold">Files shared with you</h1>
+          <img src="/gdr-logo.png" alt="" className="h-14 w-14 shrink-0 rounded-full bg-white" />
+          <div>
+            <p className="text-lg font-semibold leading-tight">Geo Designs &amp; Research Pvt. Ltd.</p>
+            <h1 className="text-sm text-muted-foreground">Files shared with you</h1>
+          </div>
         </header>
         <section className="glass-panel space-y-4 p-5">
           {share ? (
