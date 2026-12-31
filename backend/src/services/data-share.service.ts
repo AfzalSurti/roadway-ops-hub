@@ -79,8 +79,9 @@ export const dataShareService = {
     return prisma.project.findMany({ select: { id: true, name: true, projectNumber: true }, orderBy: [{ projectNumber: "asc" }, { name: "asc" }] });
   },
 
+  /** The projects this person saved to send again. */
   listProjects(actor: Actor) {
-    return prisma.dataShareProject.findMany({ where: mine(actor), orderBy: { createdAt: "desc" } });
+    return prisma.dataShareProject.findMany({ where: { createdById: actor.id }, orderBy: { createdAt: "desc" } });
   },
 
   async createProject(actor: Actor, input: { projectId?: string | null; projectNumber: string; projectName: string; clientName: string }) {

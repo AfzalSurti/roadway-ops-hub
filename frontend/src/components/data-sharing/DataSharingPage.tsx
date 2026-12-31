@@ -56,11 +56,9 @@ export default function DataSharingPage() {
             {isAdmin ? "Every link sent to clients: who sent it, what is in it, and when it was opened." : "Send data to clients by a private link, and see when it is opened."}
           </p>
         </div>
-        {isAdmin ? null : (
-          <Button className="gap-1.5" onClick={() => setCreating(true)}>
-            <Plus className="h-4 w-4" /> Send Data
-          </Button>
-        )}
+        <Button className="gap-1.5" onClick={() => setCreating(true)}>
+          <Plus className="h-4 w-4" /> Send Data
+        </Button>
       </div>
 
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -100,7 +98,7 @@ export default function DataSharingPage() {
           </p>
         ) : shown.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">
-            {error instanceof Error ? error.message : shares.length ? "No links match." : isAdmin ? "No links have been sent yet." : "No links yet. Click Send Data to make one."}
+            {error instanceof Error ? error.message : shares.length ? "No links match." : "No links yet. Click Send Data to make one."}
           </p>
         ) : (
           <div className="overflow-x-auto rounded-xl border border-border/40">

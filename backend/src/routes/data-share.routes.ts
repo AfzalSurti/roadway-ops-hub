@@ -14,7 +14,7 @@ import {
   dataShareUpdateSchema
 } from "../validators/data-share.validator.js";
 
-/** Data Sharing: employees and coordinators send files to a client by a private link; the Data Sharing admin sees and controls all. */
+/** Data Sharing: employees and coordinators send files to a client by a private link; the Data Sharing admin sends too, and sees and controls all. */
 export const dataShareRouter = Router();
 
 // The client's link, without a login. The secrets go in the body so they are not written to the server logs.
@@ -23,17 +23,15 @@ dataShareRouter.post("/link/open", validate(dataShareLinkSchema), asyncHandler(d
 dataShareRouter.post("/link/seen", validate(dataShareAccessSchema), asyncHandler(dataShareController.seen));
 dataShareRouter.post("/link/download", validate(dataShareDownloadSchema), asyncHandler(dataShareController.download));
 
-dataShareRouter.use(requireAuth);
-const sender = requireRole("EMPLOYEE", "COORDINATOR");
-const viewer = requireRole("EMPLOYEE", "COORDINATOR", "DATA_SHARING");
+dataShareRouter.use(requireAuth, requireRole("EMPLOYEE", "COORDINATOR", "DATA_SHARING"));
 
-dataShareRouter.get("/project-options", sender, asyncHandler(dataShareController.projectOptions));
-dataShareRouter.get("/projects", sender, asyncHandler(dataShareController.listProjects));
-dataShareRouter.post("/projects", sender, validate(dataShareProjectSchema), asyncHandler(dataShareController.createProject));
-dataShareRouter.post("/projects/:id/shares", sender, validate(dataShareSchema), asyncHandler(dataShareController.create));
-dataShareRouter.put("/files/:id/chunk", sender, express.raw({ type: "application/octet-stream", limit: CHUNK_BYTES }), asyncHandler(dataShareController.addChunk));
+dataShareRouter.get("/project-options", asyncHandler(dataShareController.projectOptions));
+dataShareRouter.get("/projects", asyncHandler(dataShareController.listProjects));
+dataShareRouter.post("/projects", validate(dataShareProjectSchema), asyncHandler(dataShareController.createProject));
+dataShareRouter.post("/projects/:id/shares", validate(dataShareSchema), asyncHandler(dataShareController.create));
+dataShareRouter.put("/files/:id/chunk", express.raw({ type: "application/octet-stream", limit: CHUNK_BYTES }), asyncHandler(dataShareController.addChunk));
 
-dataShareRouter.get("/shares", viewer, asyncHandler(dataShareController.list));
-dataShareRouter.get("/shares/:id/opens", viewer, asyncHandler(dataShareController.opens));
-dataShareRouter.patch("/shares/:id", viewer, validate(dataShareUpdateSchema), asyncHandler(dataShareController.update));
-dataShareRouter.delete("/shares/:id/files", viewer, asyncHandler(dataShareController.removeFiles));
+dataShareRouter.get("/shares", asyncHandler(dataShareController.list));
+dataShareRouter.get("/shares/:id/opens", asyncHandler(dataShareController.opens));
+dataShareRouter.patch("/shares/:id", validate(dataShareUpdateSchema), asyncHandler(dataShareController.update));
+dataShareRouter.delete("/shares/:id/files", asyncHandler(dataShareController.removeFiles));

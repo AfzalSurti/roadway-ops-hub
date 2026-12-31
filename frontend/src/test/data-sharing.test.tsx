@@ -123,7 +123,7 @@ it("counts an opening only when the client presses Open, and not again on refres
   expect(open).toHaveBeenCalledTimes(1);
 });
 
-it("lets the sender disable a link and give it more openings; the admin sees who sent it but sends nothing", async () => {
+it("lets the sender disable a link and give it more openings; the admin sees who sent it and can send too", async () => {
   vi.spyOn(api, "getDataShares").mockResolvedValue([share()]);
   vi.spyOn(api, "getDataShareOpens").mockResolvedValue([]);
   const update = vi.spyOn(api, "updateDataShare").mockResolvedValue(share());
@@ -145,5 +145,5 @@ it("lets the sender disable a link and give it more openings; the admin sees who
   show(<DataSharingPage />);
   expect(await screen.findByText("Sent by")).toBeInTheDocument();
   expect(screen.getByText("Test Employee")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /Send Data/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Send Data/ })).toBeInTheDocument();
 });
